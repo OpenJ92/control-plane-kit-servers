@@ -1,9 +1,13 @@
+Source: [coordinates/server-products.json](../../../coordinates/server-products.json).
+Maintain this companion alongside its source and selected dependencies.
+
+## Child 08 image upgrade (#456)
+
+The source-built grandparent selects Core and Operations `b0dc5e29`, SDK `56b26d7f`, Secrets `abe4e0fc`, and Interpreters `d7d9592d`. The Core compiler plans the image-only replacement and its declared checks. Operations supplies the installed predecessor receipt, and Docker checks the actual predecessor before transferring runtime access. The coordinate generator feeds these commits into each consuming recipe. The published product references and the named historical qualification cohorts keep their recorded coordinates.
+
 #431 selects Core and Operations `68f18771`, SDK `b988030b` and Interpreters `45866b2d` for the CPK image. The bootstrap driver and repository tests also select Secrets `fd6da8a3`. Each direct Core URL resolves to the same archive. Product descriptors continue to identify their previously published images.
 
 Historically, #371 selected Operations merge `9822cab5831c0cb7f8584a99607812b07cc346b6`.
-
-Source: [coordinates/server-products.json](../../../coordinates/server-products.json).
-Maintain this companion alongside its source and selected dependencies.
 
 ## #225 native material integration
 
