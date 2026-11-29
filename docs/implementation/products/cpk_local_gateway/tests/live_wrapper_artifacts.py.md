@@ -77,3 +77,13 @@ references retain their original checks without a fixed-config claim. The
 numeric family caller supplies captured Hello/gateway execution IDs; both
 declaration launches must still match those IDs before any effects. No registry
 credentials, lookup/pull, backend classification or source-built rule changes.
+
+The artifact witness records which alias poll first returned 401 and the elapsed
+time for each listener. If the gateway exhausts its 30 polls, the same witness
+samples three facts before cleanup: a listening TCP socket on port 8000 inside
+the gateway, whether the controller resolves its alias to exactly the current
+test-network IPv4, and the unauthenticated capabilities status at that IP. Each
+sample includes its start and end in milliseconds after the last failed alias
+sample. A later 401 can show that the gateway became reachable by then. The
+original alias failure still decides the test. Only fixed categories, HTTP
+statuses and timings are reported, including when a diagnostic is unavailable.
