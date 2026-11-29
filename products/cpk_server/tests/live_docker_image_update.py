@@ -29,11 +29,11 @@ from control_plane_kit_interpreters.probes.health_transport import SignedGateway
 from control_plane_kit_operations.ingress_authorities import IngressAuthorityProviderKind
 from control_plane_kit_operations.runtime_authorities import LocalDockerSocketAuthority, RegisteredRuntimeAuthority
 from control_plane_kit_operations.runtime_adapter_registration import RuntimeAdapterRegistration
-from control_plane_kit_servers_cpk_server.client import TopologyClient
 from control_plane_kit_servers_cpk_server.client.authoring import AuthoredDesiredGraph, ReceiverScope
 from control_plane_kit_servers_cpk_server.client.transport import PublicHttpTransport
 from control_plane_kit_servers_cpk_server.managed_health import ManagedHealthBootstrap
 
+from docker_execution_trace import ObservedExecutionBoundary, ObservedTopologyClient
 from docker_image_update_material import DockerImageMaterial, IMAGES
 from docker_image_update_identity import bind_fixed_images, fixed_manifest_bytes, qualify_fixed_image
 from docker_declaration_update import declaration_documents, declaration_graph, current_route_intent
@@ -137,7 +137,8 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
             id_factory=lambda: "image-" + uuid4().hex)
         bootstrap = PublicOperationsDriver(factory, workspace_id=workspace)
         await bootstrap.create_workspace()
-        with ControllerHost(factory, bootstrap, root / "controller") as host:
+        with ControllerHost(factory, bootstrap, root / "controller",
+                application_boundary=ObservedExecutionBoundary) as host:
             transport = AttachedPublicTransport(PublicHttpTransport(host.profile), runtime, placement,
                 bootstrap.worker.identity.subject_id)
             registration = PublicRegistration(transport, workspace)
@@ -166,7 +167,7 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
                     scopes=(ReceiverScope("gateway", "control"), ReceiverScope("api", "internal"),
                         ReceiverScope("api-y", "internal")))
                 initial_graph, baseline = await choices.selected_baseline(material.a, versions[0].version_id, baseline)
-            client = TopologyClient(host.profile, transport=transport)
+            client = ObservedTopologyClient(host.profile, transport=transport)
 
             async def read(route, **coordinates):
                 return await asyncio.to_thread(transport.call, route,
@@ -182,6 +183,7 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
 
             async def apply(graph, name, *, pending=None, refreshes=(), declarations=(), routes=(),
                             introductions=(), prepared_observer=None):
+                print(json.dumps({"docker_apply_phase": name}), flush=True)
                 source = root / (name + ".json")
                 source.write_text(json.dumps(DEFAULT_GRAPH_CODEC.encode(graph)), encoding="utf-8")
                 before_prepares = len(host.prepare_exchanges)
@@ -426,7 +428,7 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
                     "receipt": receipt.disposition.value}), flush=True)
             def no_identity():
                 raise FixtureBoundaryFailure("retained operation regenerated receiver identity")
-            restarted = TopologyClient(host.profile, transport=transport, receiver_identity_factory=no_identity)
+            restarted = ObservedTopologyClient(host.profile, transport=transport, receiver_identity_factory=no_identity)
             effect_count = len(runtime.completed)
             dispatch_count = len(placement.record["intents"])
             same_client = await asyncio.to_thread(client.apply, updated.operation_ref, execute_plan=updated.plan_id)
@@ -680,7 +682,7 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
                     output = engine.containers.get(placement.nodes["api"]).logs(tail=100)
                     assert len(output) <= 1024 * 1024 and token.encode() not in output
 
-            reconstructed = TopologyClient(host.profile, transport=transport, receiver_identity_factory=no_identity)
+            reconstructed = ObservedTopologyClient(host.profile, transport=transport, receiver_identity_factory=no_identity)
             effect_count, dispatch_count = len(runtime.completed), len(placement.record["intents"])
             for previous, expected_history in retained_history:
                 replay = await asyncio.to_thread(reconstructed.apply, previous.operation_ref, execute_plan=previous.plan_id)

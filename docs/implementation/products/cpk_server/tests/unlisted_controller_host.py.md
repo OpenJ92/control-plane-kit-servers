@@ -59,3 +59,5 @@ This helper proves only public HTTP/client composition over caller-injected
 Operations services. It does not provide live providers, images, production
 credentials, listener hardening, TLS, process supervision or provider acceptance.
 No host test, alternate gate or CI command was run for this contribution.
+
+The Docker image-update witness can select an observing subclass of the diagnostic application boundary to time execution commands. Other scenarios use the original boundary.

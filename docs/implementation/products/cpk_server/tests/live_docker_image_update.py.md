@@ -195,3 +195,5 @@ image-update and receiver-reintroduction. The emitted input record distinguishes
 manifest/config/execution identity and proof form; it does not classify a backend.
 No artifact pulls or registry credentials enter this controller. Admission failure
 precedes scenario effects; runtime and cleanup acceptance still require the gate.
+
+The full suite correlates execution requests with the real server result and client reply decision during each apply phase. See [disposable execution observations](docker_execution_trace.py.md).

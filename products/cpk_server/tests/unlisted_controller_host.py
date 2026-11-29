@@ -118,6 +118,7 @@ class ControllerHost:
         driver: object,
         state_root: Path,
         *,
+        application_boundary=DiagnosticApplicationBoundary,
         startup_timeout_seconds: float = 10.0,
         shutdown_timeout_seconds: float = 10.0,
     ) -> None:
@@ -144,6 +145,7 @@ class ControllerHost:
             if not isinstance(value, (int, float)) or not 0 < value <= 60:
                 raise ValueError("host timeout is invalid")
         self._application_factory = application_factory
+        self._application_boundary = application_boundary
         self._principals = {
             "operator": operator,
             "approver": witness_principal(
@@ -225,7 +227,7 @@ class ControllerHost:
                     for role in _ROLES
                 )
             )
-            application = DiagnosticApplicationBoundary(services, verifier)
+            application = self._application_boundary(services, verifier)
             boundary = CpkServerHttpProcessBoundary(composition, application)
             prepare_route = composition.http_api.route("command.deployment.prepare")
             prepare_path = prepare_route.path_template.replace(
