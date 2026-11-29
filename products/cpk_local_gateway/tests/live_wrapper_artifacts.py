@@ -4,8 +4,10 @@ The same socket checks accept source IDs or genuine cached published digests.
 No registry login/pull, CPK orchestration, provider mutation or synthetic health.
 """
 from dataclasses import replace
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
+import socket
 import time
 from types import SimpleNamespace
 from uuid import uuid4
@@ -43,6 +45,70 @@ def _transport_error_category(error):
     return "transport-error"
 
 
+def _gateway_cutoff_observations(process, network_id, alias_sample_end):
+    """Sample once after the polling window; expose only outcomes and relative times."""
+    def sample(probe):
+        start_ms = round((time.monotonic() - alias_sample_end) * 1000)
+        try:
+            value = probe()
+        except Exception:
+            # A Docker/DNS/HTTP diagnostic must never mask the original failure.
+            value = "unavailable"
+        return {"value": value, "start_ms": start_ms,
+                "end_ms": round((time.monotonic() - alias_sample_end) * 1000)}
+
+    def listener():
+        result = process.exec_run(["python", "-I", "-B", "-c", """
+from pathlib import Path
+tables = [path for path in map(Path, ('/proc/net/tcp', '/proc/net/tcp6')) if path.exists()]
+if not tables:
+    raise RuntimeError()
+for table in tables:
+    with table.open() as rows:
+        next(rows)
+        if any(fields[1].endswith(':1F40') and fields[3] == '0A' for fields in map(str.split, rows)):
+            print('listening')
+            break
+else:
+    print('absent')
+"""])
+        if result.exit_code == 0 and result.output.strip() in (b"listening", b"absent"):
+            return result.output.strip().decode("ascii")
+        return "unavailable"
+
+    # Use only the gateway's Docker-reported IPv4 on this exact test network.
+    def gateway_ip():
+        process.reload()
+        endpoint, = (entry for entry in process.attrs["NetworkSettings"]["Networks"].values()
+                     if entry["NetworkID"] == network_id)
+        return IPv4Address(endpoint["IPAddress"])
+
+    try:
+        address = gateway_ip()
+    except Exception:
+        address = None
+
+    def alias():
+        answers = {answer[4][0] for answer in socket.getaddrinfo(
+            "wrapped-gateway", 8000, socket.AF_INET, socket.SOCK_STREAM)}
+        if address is None:
+            return "address-unavailable"
+        return "exact" if answers == {str(address)} else "different"
+
+    def direct():
+        if address is None:
+            return "address-unavailable"
+        try:
+            with httpx.stream("GET", f"http://{address}:8000/__control/capabilities",
+                              timeout=5, trust_env=False, follow_redirects=False) as response:
+                return str(response.status_code)
+        except httpx.TransportError as error:
+            return _transport_error_category(error)
+
+    return {"listener_8000": sample(listener), "alias_ipv4": sample(alias),
+            "direct_http": sample(direct)}
+
+
 def _require_hello_provenance(installed, *, mode):
     """Source builds follow canonical inputs; the published family stays fixed."""
     assert mode in ("source-built", "published-digest")
@@ -60,15 +126,54 @@ def _require_hello_provenance(installed, *, mode):
     }, "Hello installed provenance differs from its artifact mode"
 
 
-def _read(method, origin, path, *, token=None, body=None):
+def _read(method, origin, path, *, token=None, body=None, timeout=5):
     headers = {} if token is None else {"Authorization": "Bearer " + token}
     with httpx.stream(method, origin + path, headers=headers, json=body,
-                      timeout=5, trust_env=False, follow_redirects=False) as response:
+                      timeout=timeout, trust_env=False, follow_redirects=False) as response:
         content = bytearray()
         for chunk in response.iter_bytes(chunk_size=4096):
             assert len(content) + len(chunk) <= 65536, "artifact response exceeds bound"
             content.extend(chunk)
         return response.status_code, bytes(content)
+
+
+def _listener_status(origin, timeout=5):
+    try:
+        return str(_read("GET", origin, "/__control/capabilities", timeout=timeout)[0])
+    except httpx.TransportError as error:
+        return "transport-unavailable/" + _transport_error_category(error)
+
+
+def _wait_for_gateway_listener(process, network_id):
+    started = time.monotonic()
+    deadline = started + 30
+    polls = 0
+    status = "not-observed"
+    last_sample_end = None
+    while time.monotonic() < deadline:
+        process.reload()
+        assert process.status == "running", "artifact exited before serving"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        polls += 1
+        status = _listener_status("http://wrapped-gateway:8000", min(5, remaining))
+        last_sample_end = time.monotonic()
+        if last_sample_end >= deadline:
+            break
+        if status == "401":
+            return {"poll": polls, "elapsed_ms": round((last_sample_end - started) * 1000)}
+        time.sleep(min(0.2, deadline - last_sample_end))
+
+    cutoff = time.monotonic()
+    failure = f"artifact listener did not become available: role=gateway readiness={status}"
+    failure += f" polls={polls} elapsed_ms={round((cutoff - started) * 1000)}"
+    if last_sample_end is None:
+        label, anchor = "after_poll_deadline", cutoff
+    else:
+        label, anchor = "after_last_alias_sample", last_sample_end
+    observations = _gateway_cutoff_observations(process, network_id, anchor)
+    raise AssertionError(failure + " " + label + "=" + json.dumps(observations, separators=(",", ":")))
 
 
 def _controls(origin, value, sensitive):
@@ -188,22 +293,21 @@ def exercise_wrapper_artifacts(*, engine, sdk, resources, labels, network_id,
     try:
         hello_process = launch("hello", (hello_artifact,), environment(world.contract), "wrapped-db")
         gateway_process = launch("gateway", gateway.artifacts, environment(gateway_contract), "wrapped-gateway")
-        for role, process, origin in (("hello", hello_process, "http://wrapped-db:8000"),
-                                      ("gateway", gateway_process, "http://wrapped-gateway:8000")):
-            readiness = "not-observed"
-            for _ in range(30):
-                process.reload()
-                assert process.status == "running", "artifact exited before serving"
-                try:
-                    # Read-only readiness polling; no mutation is retried.
-                    readiness = str(_read("GET", origin, "/__control/capabilities")[0])
-                    if readiness == "401":
-                        break
-                except httpx.TransportError as error:
-                    readiness = "transport-unavailable/" + _transport_error_category(error)
-                time.sleep(0.2)
-            else:
-                raise AssertionError("artifact listener did not become available: role=" + role + " readiness=" + readiness)
+        listener_polls = {}
+        started = time.monotonic()
+        for poll in range(1, 31):
+            hello_process.reload()
+            assert hello_process.status == "running", "artifact exited before serving"
+            readiness = _listener_status("http://wrapped-db:8000")
+            last_sample_end = time.monotonic()
+            if readiness == "401":
+                listener_polls["hello"] = {"poll": poll, "elapsed_ms": round((last_sample_end - started) * 1000)}
+                break
+            time.sleep(0.2)
+        else:
+            failure = "artifact listener did not become available: role=hello readiness=" + readiness
+            raise AssertionError(failure + f" polls={poll} elapsed_ms={round((last_sample_end - started) * 1000)}")
+        listener_polls["gateway"] = _wait_for_gateway_listener(gateway_process, network_id)
         status, body = _read("GET", "http://wrapped-db:8000", "/")
         assert status == 200 and b"<h1>Hello, world!</h1>" in body
         assert (ATTRIBUTION in body) is expected_attribution, "artifact business response differs"
@@ -253,6 +357,7 @@ def exercise_wrapper_artifacts(*, engine, sdk, resources, labels, network_id,
             assert not any(value.encode() in output for value in sensitive), "artifact logged credentials"
         observation = {"wrapper_artifacts": "passed", "mode": mode,
             "hello_reference": hello_reference, "gateway_reference": gateway_reference,
+            "listener_polls": listener_polls,
             "engine_id": engine.info().get("ID"),
             "hello_image_id": images["hello"][0], "gateway_image_id": images["gateway"][0],
             "hello_platform": "linux/" + images["hello"][1], "gateway_platform": "linux/" + images["gateway"][1],

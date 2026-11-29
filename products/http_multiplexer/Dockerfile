@@ -9,7 +9,7 @@ ENV CPK_WRAPPER_CONFIGURATION_FILE=/etc/cpk/multiplexer/control.json
 WORKDIR /app
 
 RUN python -m pip install --no-cache-dir \
-    "control-plane-kit-server-sdk[verification] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/b988030bd5931a7f6a3aef6d1a66a43ba817f7e8.zip"
+    "control-plane-kit-server-sdk[verification] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/56b26d7ffdf41b4bcd05a8422ce661d2dd24d52d.zip"
 
 RUN useradd --create-home --uid 10004 multiplexer
 

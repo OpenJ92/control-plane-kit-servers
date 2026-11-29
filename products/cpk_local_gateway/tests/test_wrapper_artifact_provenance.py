@@ -2,9 +2,58 @@
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
 import httpx
 
-from live_wrapper_artifacts import _require_hello_provenance, _transport_error_category
+from live_wrapper_artifacts import _require_hello_provenance, _transport_error_category, _wait_for_gateway_listener
+
+
+class GatewayListenerDeadlineTests(unittest.TestCase):
+    def test_response_must_complete_within_remaining_window(self):
+        for end, accepted in ((29.99, True), (30, False), (30.01, False)):
+            with self.subTest(end=end):
+                now = 0
+                def reload():
+                    nonlocal now
+                    now = 28
+
+                def response(origin, timeout):
+                    nonlocal now
+                    self.assertEqual(timeout, 2)
+                    now = end
+                    return "401"
+
+                gateway = Mock(status="running", reload=reload)
+                with patch("live_wrapper_artifacts.time.monotonic", lambda: now), \
+                     patch("live_wrapper_artifacts._listener_status", response), \
+                     patch("live_wrapper_artifacts._gateway_cutoff_observations", return_value={}) as diagnostics:
+                    if accepted:
+                        self.assertEqual(_wait_for_gateway_listener(gateway, "net")["poll"], 1)
+                        diagnostics.assert_not_called()
+                    else:
+                        with self.assertRaisesRegex(AssertionError, "role=gateway readiness=401"):
+                            _wait_for_gateway_listener(gateway, "net")
+                        diagnostics.assert_called_once_with(gateway, "net", end)
+
+    def test_last_sleep_uses_only_remaining_budget(self):
+        now = 0
+        def response(*_):
+            nonlocal now
+            now = 29.875
+            return "503"
+
+        def sleep(seconds):
+            nonlocal now
+            self.assertEqual(seconds, 0.125)
+            now += seconds
+
+        gateway = Mock(status="running")
+        with patch("live_wrapper_artifacts.time.monotonic", lambda: now), \
+             patch("live_wrapper_artifacts.time.sleep", sleep), \
+             patch("live_wrapper_artifacts._listener_status", response), \
+             patch("live_wrapper_artifacts._gateway_cutoff_observations", return_value={}):
+            with self.assertRaisesRegex(AssertionError, "role=gateway readiness=503 polls=1"):
+                _wait_for_gateway_listener(gateway, "net")
 
 
 class WrapperArtifactProvenanceTests(unittest.TestCase):

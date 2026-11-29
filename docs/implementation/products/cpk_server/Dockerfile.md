@@ -1,6 +1,8 @@
 Source: [products/cpk_server/Dockerfile](../../../../products/cpk_server/Dockerfile).
 Maintain this companion alongside its source and selected dependencies.
 
+The grandparent image for #456 installs the [child 08 release coordinates](../../coordinates/server-products.json.md) through the normal CPK product recipe. The restored database and installed service have separate qualification evidence under Servers #456.
+
 ## Current #367 connector-label correction
 
 Select supported Interpreters backport

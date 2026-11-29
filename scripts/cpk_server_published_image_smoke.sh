@@ -17,6 +17,6 @@ export CPK_SERVER_BUILD_IMAGE=0
 export CPK_SERVER_SMOKE_PROFILE=published-baseline
 
 docker pull "$CPK_SERVER_IMAGE" >/dev/null
-sh scripts/cpk_server_image_smoke.sh
+sh scripts/cpk_server_image_smoke.sh "$@"
 
 echo "cpk-server published image smoke passed"

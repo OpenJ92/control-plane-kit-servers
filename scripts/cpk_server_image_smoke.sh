@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 
+smoke_residue_baseline=
+case "$#:${1:-}" in
+  0:) ;;
+  2:--residue-baseline) [ -s "$2" ] || exit 1; smoke_residue_baseline=$2 ;;
+  *) exit 2 ;;
+esac
+
 IMAGE="${CPK_SERVER_IMAGE:-localhost/control-plane-kit-servers/cpk-server:local}"
 BUILD_IMAGE="${CPK_SERVER_BUILD_IMAGE:-1}"
 PROFILE="${CPK_SERVER_SMOKE_PROFILE:-wrapped-source}"
@@ -830,7 +837,11 @@ CONTAINER=""
 POSTGRES_CONTAINER=""
 
 phase "audit Docker residue"
-sh scripts/docker_residue_audit.sh
+if [ -n "$smoke_residue_baseline" ]; then
+  sh scripts/docker_residue_audit.sh --compare "$smoke_residue_baseline"
+else
+  sh scripts/docker_residue_audit.sh
+fi
 
 phase "complete"
 echo "cpk-server image smoke passed"
