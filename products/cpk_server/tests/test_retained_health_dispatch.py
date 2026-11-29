@@ -9,24 +9,31 @@ from control_plane_kit_core.planning import ReconcileNode, WaitForHealthy
 from control_plane_kit_core.products import ProductDescriptorCodec, ProductReference
 from control_plane_kit_core.topology import validate_graph
 from control_plane_kit_core.types import RuntimeKind
-from control_plane_kit_interpreters.docker.runtime import DockerRuntimeInterpreter
-from control_plane_kit_interpreters.docker.sdk import DockerSdkClient
 from control_plane_kit_operations.graph_authoring import product_reference_in_node
 from control_plane_kit_operations.http_sample_execution import HttpSampleExecutionSupport
 from control_plane_kit_operations.products import InlineDescriptorSource, RegisteredProduct
 from control_plane_kit_operations.runtime_adapter_registration import RuntimeAdapterRegistration
 from control_plane_kit_operations.runtime_authorities import LocalDockerSocketAuthority, RegisteredRuntimeAuthority
 from control_plane_kit_operations.runtime_management_targets import is_native_connection_operation
-from control_plane_kit_servers_cpk_server.http_sample_composition import compose_http_sample_runtime, gateway_http_sample_binding
-from control_plane_kit_servers_cpk_server.managed_health import ManagedHealthBootstrap
-from control_plane_kit_servers_cpk_server.managed_health_placement import DockerRuntimeClientBinding, DockerRuntimeClientSelector
-from control_plane_kit_servers_cpk_server.managed_native_connection import DockerManagedNativeConnection
-from control_plane_kit_servers_cpk_server.managed_verification_composition import native_verification_executors
 from child_graph_fixture import synthetic_child
 
 
 class RetainedHealthDispatchTests(TestCase):
     def test_selector_accepts_only_exact_declared_check_plan_with_installed_sample(self):
+        # Earlier import-isolation tests reload the server modules. Compose the
+        # worker with the classes in use when this test actually runs.
+        from control_plane_kit_interpreters.docker.runtime import DockerRuntimeInterpreter
+        from control_plane_kit_interpreters.docker.sdk import DockerSdkClient
+        from control_plane_kit_servers_cpk_server.http_sample_composition import (
+            compose_http_sample_runtime, gateway_http_sample_binding,
+        )
+        from control_plane_kit_servers_cpk_server.managed_health import ManagedHealthBootstrap
+        from control_plane_kit_servers_cpk_server.managed_health_placement import (
+            DockerRuntimeClientBinding, DockerRuntimeClientSelector,
+        )
+        from control_plane_kit_servers_cpk_server.managed_native_connection import DockerManagedNativeConnection
+        from control_plane_kit_servers_cpk_server.managed_verification_composition import native_verification_executors
+
         workspace, current, documents, _ = synthetic_child(cpk_http_samples=True)
         runtime, = current.runtimes.values()
         gateway = documents[product_reference_in_node(current.node(runtime.management.gateway_node_id))]
