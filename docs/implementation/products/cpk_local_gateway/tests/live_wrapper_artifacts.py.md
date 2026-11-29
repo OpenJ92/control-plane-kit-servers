@@ -79,11 +79,15 @@ declaration launches must still match those IDs before any effects. No registry
 credentials, lookup/pull, backend classification or source-built rule changes.
 
 The artifact witness records which alias poll first returned 401 and the elapsed
-time for each listener. If the gateway exhausts its 30 polls, the same witness
+time for each listener. Hello retains its 30 polls. The gateway has 30 seconds
+from the start of its alias check to complete a 401 response. Each request timeout
+and sleep is capped by the remaining budget. A response returning at or after
+the deadline fails the check. If the gateway reaches its deadline, the same witness
 samples three facts before cleanup: a listening TCP socket on port 8000 inside
 the gateway, whether the controller resolves its alias to exactly the current
 test-network IPv4, and the unauthenticated capabilities status at that IP. Each
-sample includes its start and end in milliseconds after the last failed alias
-sample. A later 401 can show that the gateway became reachable by then. The
+sample includes its start and end in milliseconds after the last alias sample
+(or after cutoff if even the container inspection consumed the window). A later
+401 can show that the gateway became reachable by then. The
 original alias failure still decides the test. Only fixed categories, HTTP
 statuses and timings are reported, including when a diagnostic is unavailable.
