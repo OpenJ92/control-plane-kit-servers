@@ -38,6 +38,34 @@ esac
 . ./scripts/root_artifact_shell.sh
 root_artifact_selection
 
+case "${1:-}" in
+  --mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
+  *)
+    # Each full run takes its own baseline. Only the nested image smokes
+    # receive it. Scoped commands keep their original cleanup contracts.
+    GATE_RESIDUE_BASELINE=$(mktemp)
+    if ! sh scripts/docker_residue_audit.sh --capture > "$GATE_RESIDUE_BASELINE"; then
+      rm -f "$GATE_RESIDUE_BASELINE"
+      echo 'could not capture the initial Docker inventory' >&2
+      exit 1
+    fi
+    finish_gate() {
+      gate_status=$?
+      trap - 0 INT TERM
+      if ! sh scripts/docker_residue_audit.sh --compare "$GATE_RESIDUE_BASELINE"; then
+        echo 'final Docker inventory differs or could not be verified' >&2
+        [ "$gate_status" != 0 ] || gate_status=1
+      fi
+      rm -f "$GATE_RESIDUE_BASELINE" || { [ "$gate_status" != 0 ] || gate_status=1; }
+      exit "$gate_status"
+    }
+    trap finish_gate 0
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    chmod 400 "$GATE_RESIDUE_BASELINE"
+    ;;
+esac
+
 docker run --rm \
   -v "$ROOT:/source:ro" \
   -e PYTHONDONTWRITEBYTECODE=1 \
@@ -534,9 +562,9 @@ CPK_SERVERS_TEST_IMAGE="$IMAGE" \
 CPK_SECRETS_IMAGE="$SECRETS_IMAGE" \
   sh scripts/secrets_server_image_smoke.sh
 CPK_SERVER_SMOKE_PROFILE=wrapped-source CPK_SERVERS_TEST_IMAGE="$IMAGE" \
-CPK_SERVER_BUILD_IMAGE=1 sh scripts/cpk_server_image_smoke.sh
+CPK_SERVER_BUILD_IMAGE=1 sh scripts/cpk_server_image_smoke.sh --residue-baseline "$GATE_RESIDUE_BASELINE"
 CPK_IMAGE="$(docker run --rm "$IMAGE" python scripts/product_image_coordinate.py cpk-server)"
-CPK_SERVER_IMAGE="$CPK_IMAGE" sh scripts/cpk_server_published_image_smoke.sh
+CPK_SERVER_IMAGE="$CPK_IMAGE" sh scripts/cpk_server_published_image_smoke.sh --residue-baseline "$GATE_RESIDUE_BASELINE"
 
 # Additional current immutable pair; neither source nor historical coverage is
 # replaced. Producer-side preload and publication are separately authorized.
@@ -549,7 +577,7 @@ if [ "${CPK_ROOT_ARTIFACT_MODE:-source-built}" = published-digest ]; then
     CPK_SECRETS_IMAGE="$CPK_ROOT_SECRETS_IMAGE" sh scripts/secrets_server_image_smoke.sh
   CPK_SERVER_SMOKE_PROFILE=wrapped-artifact CPK_SERVER_BUILD_IMAGE=0 \
     CPK_SERVERS_TEST_IMAGE="$IMAGE" CPK_SERVER_IMAGE="$CPK_ROOT_CPK_IMAGE" \
-    sh scripts/cpk_server_image_smoke.sh
+    sh scripts/cpk_server_image_smoke.sh --residue-baseline "$GATE_RESIDUE_BASELINE"
 fi
 # Real external-root launcher: canonical products, isolated test workspace, no
 # provider/DNS exposure or retained acceptance installation.
@@ -649,4 +677,3 @@ sh scripts/cloudflared_managed_witness.sh
   sh scripts/postgres_artifact_shell.sh --postgres-source-image \
     --controller-image-id "$CONTROLLER" --receipt-dir "$RECORDS/receipts"
 )
-sh scripts/docker_residue_audit.sh

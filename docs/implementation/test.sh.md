@@ -1,6 +1,19 @@
 Source: [test.sh](../../test.sh).
 Maintain with the normal Docker-backed owning gate and prerequisite effects.
 
+The default gate captures the Docker daemon ID and all containers, networks and
+volumes with the Servers project label before its first Docker workload. Each
+CPK image smoke compares against that same private baseline. The gate compares
+again at exit, including after a failed phase, and preserves the phase's failure
+status. An added or missing resource, a changed daemon, or an incomplete
+inventory fails the comparison. The checks read Docker metadata only.
+
+Containers and networks use full IDs. Volumes use name, driver and the creation
+timestamp reported by the driver. Docker does not expose a universal immutable
+volume ID, so a same-name replacement with identical metadata is indistinguishable.
+Scoped commands keep their own checks. A standalone audit or image smoke with
+no baseline still requires zero project-labeled resources.
+
 #347's integrated source candidate wraps the existing root case in a shell
 function, always runs the historical static invocation, and adds one dynamic
 invocation for the existing admitted published pair. It passes actual driver and

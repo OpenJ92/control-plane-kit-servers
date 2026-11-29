@@ -116,3 +116,7 @@ Final review correction: independently remove and verify absence of the two
 owned bearer-header files before retaining public evidence on helper uncertainty.
 Unlink/absence failure stays a fixed failed cleanup result; header contents are
 never printed. Other independently owned runtime cleanup still runs first.
+
+The default package gate passes its private pre-run inventory to the image
+smoke for the final residue comparison. Standalone calls retain the original
+empty-inventory requirement.

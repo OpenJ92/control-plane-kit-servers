@@ -39,12 +39,18 @@ class PackageGateContractTests(unittest.TestCase):
             self.source,
         )
 
-    def test_residue_audit_is_the_last_authoritative_phase(self) -> None:
-        self.assertLess(
-            self.source.index("scripts/cpk_server_image_smoke.sh"),
-            self.source.index("scripts/docker_residue_audit.sh"),
-        )
-        self.assertTrue(self.source.rstrip().endswith("sh scripts/docker_residue_audit.sh"))
+    def test_whole_gate_and_nested_smokes_compare_the_initial_inventory(self) -> None:
+        first_run = self.source.index("docker run --rm")
+        for action in ("GATE_RESIDUE_BASELINE=$(mktemp)", "scripts/docker_residue_audit.sh --capture",
+                       "trap finish_gate 0"):
+            self.assertLess(self.source.index(action), first_run)
+        self.assertIn('scripts/docker_residue_audit.sh --compare "$GATE_RESIDUE_BASELINE"', self.source)
+        smoke_calls = [line for line in self.source.splitlines() if "sh scripts/cpk_server_" in line
+                       and "image_smoke.sh" in line]
+        self.assertTrue(smoke_calls)
+        self.assertTrue(all('--residue-baseline "$GATE_RESIDUE_BASELINE"' in line for line in smoke_calls))
+        published = (self.root / "scripts/cpk_server_published_image_smoke.sh").read_text()
+        self.assertIn('sh scripts/cpk_server_image_smoke.sh "$@"', published)
 
 
 if __name__ == "__main__":

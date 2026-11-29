@@ -1,5 +1,11 @@
 Source: [test_docker_harness.py](../../../tests/test_docker_harness.py).
 
+The residue cases drive the audit script with synthetic Docker observations.
+They cover unchanged resources in a different order, an added container, a
+missing network, a same-name volume with a different creation time, and failed
+list or inspect calls. A failing default-gate phase also checks that the exit
+audit reads the captured baseline and preserves the phase's original exit code.
+
 The witness preflight cases run its actual shell function with a deterministic
 CLI double inside the owning Docker test suite. Linux/default and Desktop/named
 contexts retain the observed daemon identity; remote or missing endpoints,

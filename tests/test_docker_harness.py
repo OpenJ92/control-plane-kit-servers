@@ -79,6 +79,61 @@ printf '%s\n' "$DOCKER_CONTEXT" "$image_witness_daemon"
 
 
 class DockerHarnessTests(unittest.TestCase):
+    def test_residue_comparison_observes_additions_losses_and_failed_reads(self):
+        audit = ROOT / "scripts/docker_residue_audit.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            docker = work / "docker"
+            docker.write_text("""#!/bin/sh
+set -eu
+case "$1:$2" in
+  info:--format) echo daemon-a ;;
+  ps:-a) printf '%s' "$CONTAINERS" ;;
+  network:ls) [ "$NETWORKS" != unavailable ] || exit 19; printf '%s' "$NETWORKS" ;;
+  volume:ls) printf '%s' "$VOLUMES" ;;
+  volume:inspect)
+    [ -n "$CREATED" ] || exit 17
+    printf '%s|local|%s|control-plane-kit-servers\\n' "$5" "$CREATED" ;;
+  run:--rm) : > "$REFUSED_PHASE"; exit 23 ;;
+  *) exit 78 ;;
+esac
+""")
+            docker.chmod(0o700)
+            env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+                       CONTAINERS="container-a\ncontainer-b", NETWORKS="network-a",
+                       VOLUMES="volume-a", CREATED="2026-01-01T00:00:00Z",
+                       REFUSED_PHASE=str(work / "phase-started"))
+
+            def run(*args, script=audit, **overrides):
+                return subprocess.run(["sh", str(script), *args], env={**env, **overrides},
+                                      cwd=ROOT, capture_output=True, text=True)
+
+            baseline = work / "baseline"
+            captured = run("--capture")
+            self.assertEqual(captured.returncode, 0, captured.stderr)
+            baseline.write_text(captured.stdout)
+            def compare(**changes):
+                return run("--compare", str(baseline), **changes)
+
+            self.assertEqual(compare(CONTAINERS="container-b\ncontainer-a").returncode, 0)
+            for changes, marker in (({"CONTAINERS": env["CONTAINERS"]+"\ncontainer-c"}, "+container container-c"),
+                                    ({"NETWORKS": ""}, "-network network-a"),
+                                    ({"CREATED": "later"}, "+volume volume-a|local|later")):
+                result = compare(**changes)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(marker, result.stderr)
+            self.assertNotEqual(compare(CREATED="").returncode, 0)
+            self.assertNotEqual(compare(NETWORKS="unavailable").returncode, 0)
+            self.assertEqual(run("--capture", NETWORKS="unavailable").stdout, "")
+            self.assertNotEqual(run().returncode, 0)
+            self.assertEqual(run(CONTAINERS="", NETWORKS="", VOLUMES="").returncode, 0)
+
+            # A full run ignores an inherited baseline and keeps a failed phase's status.
+            result = run(script=ROOT/"test.sh", GATE_RESIDUE_BASELINE=str(work/"untrusted"))
+            self.assertEqual(result.returncode, 23, result.stderr)
+            self.assertIn("Docker residue audit passed", result.stdout)
+            self.assertTrue((work/"phase-started").is_file())
+
     def test_sample_cleanup_uncertainty_does_not_skip_independent_owned_cleanup(self):
         # Execute the maintained smoke's real cleanup functions with failed
         # Docker observations. No runtime effect or alternate harness is used.
