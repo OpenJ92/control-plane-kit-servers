@@ -13,7 +13,7 @@ dependencies = [
   "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/56b26d7ffdf41b4bcd05a8422ce661d2dd24d52d.zip",
   "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/b0dc5e299f35f41906ca844e162f5792deaba8b8.zip#subdirectory=control-plane-kit-core",
   "control-plane-kit-operations @ https://github.com/OpenJ92/control-plane-kit/archive/b0dc5e299f35f41906ca844e162f5792deaba8b8.zip#subdirectory=control-plane-kit-operations",
-  "control-plane-kit-interpreters[cloudflare,docker,gateway,public-dns] @ https://github.com/OpenJ92/control-plane-kit-interpreters/archive/d7d9592d38a28e78b8902444357ceb87d6de0211.zip",
+  "control-plane-kit-interpreters[cloudflare,docker,gateway,public-dns] @ https://github.com/OpenJ92/control-plane-kit-interpreters/archive/37cce189a26bf44dda0d9a4ab92f319eef74cf0f.zip",
   "uvicorn>=0.30",
   "httpx>=0.27,<1",
   "mcp==2.3.0",

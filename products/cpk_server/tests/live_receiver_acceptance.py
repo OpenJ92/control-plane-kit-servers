@@ -31,7 +31,7 @@ def verify_provenance():
         "control-plane-kit-operations": "b0dc5e299f35f41906ca844e162f5792deaba8b8",
         "control-plane-kit-server-sdk": "56b26d7ffdf41b4bcd05a8422ce661d2dd24d52d",
         "control-plane-kit-secrets": "abe4e0fc34d6999f7dff248001ead84917d401cd",
-        "control-plane-kit-interpreters": "d7d9592d38a28e78b8902444357ceb87d6de0211",
+        "control-plane-kit-interpreters": "37cce189a26bf44dda0d9a4ab92f319eef74cf0f",
     }
     for name, commit in pins.items():
         direct = json.loads(importlib.metadata.distribution(name).read_text("direct_url.json"))

@@ -14,10 +14,16 @@ def native_verification_executors(registration, plan, pair):
     options = http_sample_service_options({RuntimeKind.DOCKER: registration})
     if not options:
         return {}
-    from control_plane_kit_core.planning import compile_http_sample_bootstrap_activity_plan
+    from control_plane_kit_core.planning import (
+        WaitForHealthy, compile_http_sample_bootstrap_activity_plan, compile_retained_image_declared_checks_activity_plan,
+    )
     legacy = compile_http_sample_bootstrap_activity_plan(*pair)
     if plan == legacy and legacy.ready_for_execution:
         return dict(http_sample_executor=registration.adapter.http_sample_executor)
+    if pair[0].graph.nodes and any(type(activity.operation) is WaitForHealthy for activity in plan.activities):
+        retained = compile_retained_image_declared_checks_activity_plan(*pair)
+        if plan == retained and retained.ready_for_execution:
+            return dict(http_sample_executor=registration.adapter.http_sample_executor)
     if "managed_verification_support" in options:
         from control_plane_kit_core.planning import compile_managed_verification_bootstrap_activity_plan
         canonical = compile_managed_verification_bootstrap_activity_plan(*pair)

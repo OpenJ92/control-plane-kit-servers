@@ -64,13 +64,6 @@ class DockerManagedNativeConnection:
     clock: Callable[[], datetime]
     http_sample_registration: object | None = None
 
-    def _sample_executor(self, plan, pair):
-        """Translation qualification only; Operations verifies the stored profile."""
-        if self.http_sample_registration is None:
-            return None
-        from .managed_verification_composition import native_verification_executors
-        return native_verification_executors(self.http_sample_registration, plan, pair).get("http_sample_executor")
-
     def _verification_executors(self, plan, pair):
         from .managed_verification_composition import native_verification_executors
         return native_verification_executors(self.http_sample_registration, plan, pair)
@@ -86,12 +79,12 @@ class DockerManagedNativeConnection:
                 return None
             reference = ProductReference.from_document(document)
             pair = _graph_pair(current, desired)
-            sampler = self._sample_executor(plan, pair)
+            executors = self._verification_executors(plan, pair)
             selected = []
             for activity in plan.activities:
                 operation = activity.operation
                 if type(operation) is WaitForHealthy:
-                    if sampler is None:
+                    if "http_sample_executor" not in executors:
                         return None
                     continue
                 if not is_native_connection_operation(operation):
@@ -105,7 +98,7 @@ class DockerManagedNativeConnection:
                 qualifier = DockerConnectorConnectionQualifier(reference,
                     document.product.image.execution_reference,
                     profile=ConnectorConnectionProfile.MANAGED_WRAPPER_V1,
-                    **self._verification_executors(plan, pair))
+                    **executors)
                 mode = qualifier.qualify_shape(activity_id=activity.activity_id, plan=plan,
                     current=pair[0], desired=pair[1], product_document=document,
                     authority_ref=authority.authority_ref)
@@ -209,7 +202,6 @@ class DockerManagedNativeConnection:
         try:
             client = (DockerSdkClient.from_authority(binding.local_client_config,
                 connect_on_init=False) if owned else binding.client)
-            sampler = self._sample_executor(inputs["plan"], (inputs["current"], inputs["desired"]))
             observer = DockerConnectorConnectionObserver(client,
                 ProductReference.from_document(self.product_document),
                 self.product_document.product.image.execution_reference, self.clock,
