@@ -35,7 +35,7 @@ def _sample_topology(fixture, child):
         fixture.gateway_control.target, "fixture-gateway-sample", (fixture.keys["transit"],)))
     blocks = []
     for block in topology.root.children:
-        if block.block_id == fixture.gateway_id:
+        if getattr(block, "block_id", None) == fixture.gateway_id:
             artifacts = block.implementation.configuration.configuration_artifacts
             block = instantiate_product(gateway, block.block_id, ProductInstanceConfiguration(
                 public_environment=gateway.runtime_contract.public_environment,
