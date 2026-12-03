@@ -64,6 +64,12 @@ _READS = {
     "read.approval-detail": "Inspect an existing approval request; reading never approves or executes the plan.",
     "read.plan-runs": "Read runs associated with a plan.",
     "read.run-events": "Read durable events for one run.",
+    "read.run-graph": (
+        "Inspect an approved run by workspace_id and run_id with workspace read access. Supply activity_id "
+        "to focus on one activity. Read its schedule state, unmet prerequisites, waiting dependents, "
+        "worker claim and recorded calls at snapshot_at. A planned call, an admitted call awaiting a reply, "
+        "and a recorded return are distinct. An empty invocation list alone cannot prove dispatch was absent. "
+        "This observation grants no authority to resume or retry."),
     "read.workspace-permissions": "As installation administrator, page through current permission records for one workspace. Follow the returned cursor on the same query.",
     "read.workspace-permission": "As installation administrator, inspect the exact target's current workspace scopes and revision.",
     "read.workspace-permission-history": "As installation administrator, page through one target's permission receipts. Match the actor, command key, operation and revisions before attributing a change.",
@@ -319,6 +325,10 @@ def _input_schema(route, *, supports_recipe=True):
     if route.route_id in _PAGED:
         properties.update(limit={"type": "integer", "minimum": 1},
                           after={"type": "object", "description": "Unmodified cursor returned by this collection."})
+    if route.route_id == "read.run-graph":
+        properties["run_id"].update(minLength=1, maxLength=200)
+        properties["activity_id"] = {"type": "string", "minLength": 1, "maxLength": 200,
+                                     "description": "Optional activity ID from this run's approved plan."}
     if route.route_id == "read.products":
         properties["limit"]["maximum"] = 100
     if route.route_id == "read.product-detail":
@@ -330,6 +340,10 @@ def _input_schema(route, *, supports_recipe=True):
 def _output_schema(route):
     if route.route_id in WORKSPACE_ADMINISTRATION_SCHEMAS:
         return WORKSPACE_ADMINISTRATION_SCHEMAS[route.route_id][1]
+    if route.route_id == "read.run-graph":
+        return {"type": "object", "description": (
+            "Run Graph observation with run_status, snapshot_at, last_event_ordinal, activities, claim, "
+            "attempts, commands and invocations. Activity schedule eligibility is distinct from dispatch authority.")}
     return {"type": "object", "description": "Bounded public " + route.response_schema.name + "; owner fields are preserved."}
 
 
@@ -425,6 +439,10 @@ class StandardMcpAdapter:
             if profile == "standard" else
             "This profile exposes only four saved-state reads. Product discovery and topology writes are unavailable here. "
         )
+        if "get_run_graph" in self.tools:
+            discovery_guidance += (
+                "With a workspace and run ID, use get_run_graph for the recorded schedule and calls. "
+                "Supply an activity ID to inspect its evidence. ")
         if "create_workspace_as_administrator" in self.tools:
             discovery_guidance += (
                 "For a new workspace, a configured installation administrator can create_workspace_as_administrator. "

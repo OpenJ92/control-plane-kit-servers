@@ -12,8 +12,8 @@ RUN python -m pip install --no-cache-dir \
     "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/56b26d7ffdf41b4bcd05a8422ce661d2dd24d52d.zip" \
     "uvicorn>=0.30" \
     "mcp==2.3.0" \
-    "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/b0dc5e299f35f41906ca844e162f5792deaba8b8.zip#subdirectory=control-plane-kit-core" \
-    "control-plane-kit-operations @ https://github.com/OpenJ92/control-plane-kit/archive/b0dc5e299f35f41906ca844e162f5792deaba8b8.zip#subdirectory=control-plane-kit-operations" \
+    "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/c34eb3d2299bdc68fc961fa965aea8e633866e53.zip#subdirectory=control-plane-kit-core" \
+    "control-plane-kit-operations @ https://github.com/OpenJ92/control-plane-kit/archive/c34eb3d2299bdc68fc961fa965aea8e633866e53.zip#subdirectory=control-plane-kit-operations" \
     "control-plane-kit-interpreters[cloudflare,docker,gateway,public-dns] @ https://github.com/OpenJ92/control-plane-kit-interpreters/archive/37cce189a26bf44dda0d9a4ab92f319eef74cf0f.zip"
 
 COPY products/cpk_server/src ./products/cpk_server/src

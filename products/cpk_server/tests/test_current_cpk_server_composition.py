@@ -22,8 +22,8 @@ SERVER_SOURCE = (
     PRODUCT_SRC / "control_plane_kit_servers_cpk_server" / "server.py"
 )
 ASSEMBLY_SOURCE = SERVER_SOURCE.with_name("operations_application.py")
-CORE_COMMIT = "b0dc5e299f35f41906ca844e162f5792deaba8b8"
-OPERATIONS_COMMIT = "b0dc5e299f35f41906ca844e162f5792deaba8b8"
+CORE_COMMIT = "c34eb3d2299bdc68fc961fa965aea8e633866e53"
+OPERATIONS_COMMIT = "c34eb3d2299bdc68fc961fa965aea8e633866e53"
 INTERPRETERS_COMMIT = "37cce189a26bf44dda0d9a4ab92f319eef74cf0f"
 PUBLIC_DEPLOYMENT_COMMAND_ROUTES = frozenset(
     {

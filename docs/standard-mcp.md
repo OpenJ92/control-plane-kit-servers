@@ -5,6 +5,28 @@ Accepted base: `2093f5182748a4aca638f362eece0bc4f063a1db`,
 `roadmap/1813-runtime-control`, accepted in PR #395 comment 6840942585.
 The isolated branch is `codex/396-standard-mcp`.
 
+## Inspect a run
+
+On a standard server that advertises `get_run_graph`, call it with the workspace
+ID and a run ID from `list_plan_runs`. The login needs `instance:workspace:read`
+in that workspace. The equivalent HTTP read is
+`GET /workspaces/{workspace_id}/runs/{run_id}/graph`.
+
+Start with the summary. Each activity lists its direct prerequisites, unmet
+prerequisites, waiting dependents and schedule state. To focus on an activity,
+pass its exact ID as `activity_id` to the same tool, or as the HTTP query
+`?activity_id=...`. For example:
+
+```json
+{"workspace_id":"workspace-a","run_id":"run-a","activity_id":"verify:6"}
+```
+
+The result identifies its observation time (`snapshot_at`) and last journal
+event. Calls recorded as planned, admitted with a pending reply, and returned
+carry different evidence. An empty invocation list alone cannot establish that
+a call never reached a provider. A fresh read has its own observation time.
+Permission to inspect a run grants no permission to retry it.
+
 ## Selecting a saved revision as Desired
 
 In the standard authoring profile, use `get_desired_topology_draft_revision` to inspect the exact
