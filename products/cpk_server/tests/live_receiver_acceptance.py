@@ -29,9 +29,9 @@ def verify_provenance():
     pins = {
         "control-plane-kit-core": "c34eb3d2299bdc68fc961fa965aea8e633866e53",
         "control-plane-kit-operations": "c34eb3d2299bdc68fc961fa965aea8e633866e53",
-        "control-plane-kit-server-sdk": "56b26d7ffdf41b4bcd05a8422ce661d2dd24d52d",
-        "control-plane-kit-secrets": "abe4e0fc34d6999f7dff248001ead84917d401cd",
-        "control-plane-kit-interpreters": "37cce189a26bf44dda0d9a4ab92f319eef74cf0f",
+        "control-plane-kit-server-sdk": "3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a",
+        "control-plane-kit-secrets": "41848e6e31dbe0771d26237ed99701f78ef8dae0",
+        "control-plane-kit-interpreters": "aa3e0947e520c4e840fe8c1de1f44c8f3fb760e0",
     }
     for name, commit in pins.items():
         direct = json.loads(importlib.metadata.distribution(name).read_text("direct_url.json"))

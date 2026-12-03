@@ -155,8 +155,9 @@ jobs:
           persist-credentials: false
       - name: Check fresh clients against disposable PostgreSQL
         run: |
+          mv "$GITHUB_WORKSPACE/.client-test-inputs" "$RUNNER_TEMP/client-test-inputs"
           docker pull postgres:16-alpine
-          ./test.sh --current-mcp-postgres-tests "$GITHUB_WORKSPACE/.client-test-inputs"
+          ./test.sh --current-mcp-postgres-tests "$RUNNER_TEMP/client-test-inputs"
   retained-managed-connector:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.retained_managed_connector }}
     runs-on: ubuntu-24.04

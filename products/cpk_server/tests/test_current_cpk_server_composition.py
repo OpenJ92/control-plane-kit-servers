@@ -24,7 +24,7 @@ SERVER_SOURCE = (
 ASSEMBLY_SOURCE = SERVER_SOURCE.with_name("operations_application.py")
 CORE_COMMIT = "c34eb3d2299bdc68fc961fa965aea8e633866e53"
 OPERATIONS_COMMIT = "c34eb3d2299bdc68fc961fa965aea8e633866e53"
-INTERPRETERS_COMMIT = "37cce189a26bf44dda0d9a4ab92f319eef74cf0f"
+INTERPRETERS_COMMIT = "aa3e0947e520c4e840fe8c1de1f44c8f3fb760e0"
 PUBLIC_DEPLOYMENT_COMMAND_ROUTES = frozenset(
     {
         "command.deployment.prepare",

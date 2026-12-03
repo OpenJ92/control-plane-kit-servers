@@ -11,7 +11,7 @@ WORKDIR /app
 
 RUN python -m pip install --no-cache-dir \
     "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/c34eb3d2299bdc68fc961fa965aea8e633866e53.zip#subdirectory=control-plane-kit-core" \
-    "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/56b26d7ffdf41b4bcd05a8422ce661d2dd24d52d.zip" \
+    "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a.zip" \
     "fastapi>=0.115" \
     "PyJWT[crypto]>=2.10" \
     "uvicorn>=0.30" \
