@@ -73,6 +73,7 @@ class RunGraphPostgresClientTests(StandardMcpFixture, unittest.IsolatedAsyncioTe
         step, = focus["activities"]
         self.assertIn(step, summary["activities"])
         self.assertEqual((step["activity_id"], step["schedule_state"]), (marker.activity_id, "running"))
+        self.assertTrue(step["waiting_dependents"], "the replacement must explain a blocked dependent")
         for child_id in step["waiting_dependents"]:
             child, = (act for act in summary["activities"] if act["activity_id"] == child_id)
             self.assertIn(marker.activity_id, child["unmet_prerequisites"])
