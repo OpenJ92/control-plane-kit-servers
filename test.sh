@@ -188,7 +188,7 @@ fi
 run_mcp_authoring_postgres() (
   # Both client test suites use the same disposable database lifecycle.
   # Its trap is local; the outer source-export cleanup remains in force.
-  DB_RECORDS=$(mktemp -d /private/tmp/cpk417-postgres-test.XXXXXX)
+  DB_RECORDS=$(mktemp -d "${TMPDIR:-/tmp}/cpk417-postgres-test.XXXXXX")
   DB_RUN="cpk417-$(basename "$DB_RECORDS")"
   DB_NETWORK_ATTEMPTED=0 DB_POSTGRES_ATTEMPTED=0 DB_TEST_ATTEMPTED=0
   cleanup_authoring_container() {
