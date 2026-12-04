@@ -144,6 +144,20 @@ jobs:
           fi
       - name: Run Docker-first tests
         run: ./test.sh
+      - name: Select Operations test inputs for the public client check
+        id: client-inputs
+        run: echo "revision=$(jq -r '.upstreams.control_plane_kit_operations_commit' coordinates/server-products.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenJ92/control-plane-kit
+          ref: ${{ steps.client-inputs.outputs.revision }}
+          path: .client-test-inputs
+          persist-credentials: false
+      - name: Check fresh clients against disposable PostgreSQL
+        run: |
+          mv "$GITHUB_WORKSPACE/.client-test-inputs" "$RUNNER_TEMP/client-test-inputs"
+          docker pull postgres:16-alpine
+          ./test.sh --current-mcp-postgres-tests "$RUNNER_TEMP/client-test-inputs"
   retained-managed-connector:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.retained_managed_connector }}
     runs-on: ubuntu-24.04

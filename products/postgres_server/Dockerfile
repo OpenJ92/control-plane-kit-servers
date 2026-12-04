@@ -12,7 +12,7 @@ WORKDIR /app
 
 RUN apk add --no-cache python3 py3-pip \
     && python3 -m pip install --break-system-packages --no-cache-dir \
-      "control-plane-kit-server-sdk[verification] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/56b26d7ffdf41b4bcd05a8422ce661d2dd24d52d.zip"
+      "control-plane-kit-server-sdk[verification] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a.zip"
 
 COPY products/postgres_server/src ./products/postgres_server/src
 

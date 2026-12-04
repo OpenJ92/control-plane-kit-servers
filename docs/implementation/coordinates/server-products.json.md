@@ -1,9 +1,13 @@
 Source: [coordinates/server-products.json](../../../coordinates/server-products.json).
 Maintain this companion alongside its source and selected dependencies.
 
+## Run Graph inspection (#459)
+
+The current source recipes select Core and Operations `c34eb3d2`, SDK `3719cb67`, Secrets `41848e6e`, and Interpreters `aa3e0947`. The package installer checks the archive URLs across all four repositories. The public client check exercises the selected Operations reader through HTTP and MCP against disposable PostgreSQL.
+
 ## Child 08 image upgrade (#456)
 
-The source-built grandparent selects Core and Operations `b0dc5e29`, SDK `56b26d7f`, Secrets `abe4e0fc`, and Interpreters `37cce189`. The Core compiler plans the image-only replacement and its declared checks. Operations supplies the installed predecessor receipt, and Docker checks the actual predecessor before transferring runtime access. The connector qualifier in Interpreters #260 recognizes the retained plan with its declared HTTP checks and uses the original connector installation receipt. The coordinate generator feeds these commits into each consuming recipe. The published product references and the named historical qualification cohorts keep their recorded coordinates.
+The #456 source-built grandparent selected Core and Operations `b0dc5e29`, SDK `56b26d7f`, Secrets `abe4e0fc`, and Interpreters `37cce189`. The Core compiler plans the image-only replacement and its declared checks. Operations supplies the installed predecessor receipt, and Docker checks the actual predecessor before transferring runtime access. The connector qualifier in Interpreters #260 recognizes the retained plan with its declared HTTP checks and uses the original connector installation receipt. The coordinate generator feeds these commits into each consuming recipe. The published product references and the named historical qualification cohorts keep their recorded coordinates.
 
 #431 selects Core and Operations `68f18771`, SDK `b988030b` and Interpreters `45866b2d` for the CPK image. The bootstrap driver and repository tests also select Secrets `fd6da8a3`. Each direct Core URL resolves to the same archive. Product descriptors continue to identify their previously published images.
 

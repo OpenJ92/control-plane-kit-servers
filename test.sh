@@ -17,6 +17,9 @@ if [ "${1:-}" = --cohort ]; then
 fi
 
 case "${1:-}" in
+  --current-mcp-postgres-tests)
+    [ "$#" = 2 ] || exit 2
+    ;;
   --bootstrap-packaged-schema-tests)
     [ "$#" = 1 ] || exit 2
     exec sh scripts/bootstrap_packaged_schema.sh
@@ -39,7 +42,7 @@ esac
 root_artifact_selection
 
 case "${1:-}" in
-  --mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
+  --current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
   *)
     # Each full run takes its own baseline. Only the nested image smokes
     # receive it. Scoped commands keep their original cleanup contracts.
@@ -183,9 +186,9 @@ else
   docker build -f Dockerfile.test -t "$IMAGE" .
 fi
 run_mcp_authoring_postgres() (
-  # This phase is selected only by the reviewed topology-authoring cohort.
+  # Both client test suites use the same disposable database lifecycle.
   # Its trap is local; the outer source-export cleanup remains in force.
-  DB_RECORDS=$(mktemp -d /private/tmp/cpk417-postgres-test.XXXXXX)
+  DB_RECORDS=$(mktemp -d "${TMPDIR:-/tmp}/cpk417-postgres-test.XXXXXX")
   DB_RUN="cpk417-$(basename "$DB_RECORDS")"
   DB_NETWORK_ATTEMPTED=0 DB_POSTGRES_ATTEMPTED=0 DB_TEST_ATTEMPTED=0
   cleanup_authoring_container() {
@@ -290,13 +293,13 @@ run_mcp_authoring_postgres() (
   [ "$(docker network inspect --format '{{.Internal}}' "$DB_NETWORK_ID")" = true ]
   [ "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$DB_POSTGRES_ID")" = 0 ]
   DB_TEST_ATTEMPTED=1
-  docker create --pull=never --cidfile "$DB_RECORDS/test.id" \
+  docker create "$@" --pull=never --cidfile "$DB_RECORDS/test.id" \
     --name "$DB_RUN-tests" --label "org.openj92.cpk.test-run=$DB_RUN" \
     --network "$DB_NETWORK_ID" \
     -e CPK_OPERATIONS_TEST_DATABASE_URL=postgresql://cpk:cpk@authoring-postgres:5432/cpk \
     -e PYTHONDONTWRITEBYTECODE=1 \
     -e PYTHONPATH=/app/src:/app/products/cpk_server/src:/app/products/cpk_local_gateway/src:/app/products/hello_server/src:/app/products/cloudflared_connector/src:/app/products/cpk_server/tests:/opt/cpk-test-cohort/operations/tests:/opt/cpk-test-cohort/operations \
-    "$COHORT_IMAGE_ID" python -m unittest discover -s products/cpk_server/postgres_tests \
+    "$PG_TEST_IMAGE" python -m unittest discover -s "$PG_TEST_ROOT" \
       -p 'test_*.py' -v >/dev/null
   DB_TEST_ID=$(cat "$DB_RECORDS/test.id")
   invocation_status=0
@@ -305,6 +308,21 @@ run_mcp_authoring_postgres() (
   [ "$invocation_status" = 0 ] && [ "$state" = 'exited|0' ]
 )
 
+if [ "${1:-}" = --current-mcp-postgres-tests ]; then
+  # Only export tests from the Operations commit selected in the built product.
+  PG_TEST_IMAGE=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+  PG_TEST_ROOT=products/cpk_server/current_postgres_tests
+  revision=$(docker run --rm --network none "$PG_TEST_IMAGE" python -c \
+    'import json; print(json.load(open("coordinates/server-products.json"))["upstreams"]["control_plane_kit_operations_commit"])')
+  [ "$(git -C "$2" rev-parse --verify "$revision^{commit}")" = "$revision" ]
+  fixture_export=$(mktemp -d /tmp/cpk-run-graph-fixtures.XXXXXXXX)
+  trap 'rm -rf -- "$fixture_export"' EXIT
+  git -C "$2" archive --output="$fixture_export/tests.tar" "$revision" control-plane-kit-operations/tests
+  tar -xf "$fixture_export/tests.tar" -C "$fixture_export"
+  run_mcp_authoring_postgres --mount \
+    "type=bind,source=$fixture_export/control-plane-kit-operations,target=/opt/cpk-test-cohort/operations,readonly"
+  exit 0
+fi
 if [ "${1:-}" = --http-sample-witness-tests ]; then
   docker run --rm --network none "$IMAGE" python -m unittest discover -s tests -p test_http_sample_witness.py -v
   exit 0
@@ -319,6 +337,8 @@ if [ "${1:-}" = --mcp-source-tests ]; then
   [ "$#" = 1 ] || exit 2
   docker run --rm --network none "${COHORT_IMAGE_ID:-$IMAGE}" python scripts/run_all_tests.py --mcp-source-tests
   if [ "$COHORT" = topology-authoring ]; then
+    PG_TEST_IMAGE=$COHORT_IMAGE_ID
+    PG_TEST_ROOT=products/cpk_server/postgres_tests
     run_mcp_authoring_postgres
   fi
   exit 0
