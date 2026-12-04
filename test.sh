@@ -343,7 +343,7 @@ if [ "${1:-}" = --signed-handoff-postgres-tests ]; then
   }
   export_handoff_source worker "$2" d38504dab638dff925b7e9d0475fc500c1c2aced \
     control-plane-kit-core/src control-plane-kit-operations/src control-plane-kit-operations/tests
-  export_handoff_source interpreter "$3" aa3e0947e520c4e840fe8c1de1f44c8f3fb760e0 src
+  export_handoff_source interpreter "$3" 665e61dff9f3c22dde969ccc0f3b80df02f33314 src
   export_handoff_source sdk "$4" 3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a src
   export_handoff_source gateway "$ROOT" 718d84f455721017e02c9dce1de163a768c62f67 products/cpk_local_gateway/src
   export_handoff_source servers "$ROOT" "$(git rev-parse HEAD)" products/cpk_server
