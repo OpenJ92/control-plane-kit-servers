@@ -25,6 +25,7 @@ from control_plane_kit_core.receiver_management_routes import ReceiverManagement
 from control_plane_kit_core.topology import DEFAULT_GRAPH_CODEC
 from control_plane_kit_core.secrets import SecretResolved, SecretValue
 from control_plane_kit_interpreters.docker import DockerRuntimeInterpreter
+from control_plane_kit_interpreters.docker.sdk import DockerSdkClient
 from control_plane_kit_interpreters.probes.http_sample_check import HttpSampleCheckExecutor
 from control_plane_kit_interpreters.probes.http_sample_transport import SignedGatewayHttpSampleClient
 from control_plane_kit_server_sdk.fastapi import install_cpk_wrapper
@@ -136,7 +137,10 @@ class ServiceFixture(_OrdinaryHandoffContinuationFixture, unittest.TestCase):
         support, registration = self.sample_support()
         signed_client = SignedGatewayHttpSampleClient(time.time, public_resolver=ingress, transport=ingress)
         executor = HttpSampleCheckExecutor(self, signed_client, time.time, support)
-        native = DockerRuntimeInterpreter(http_sample_executor=executor, require_invocations=True)
+        # The signed probe uses HTTP. Give the interpreter an inert provider
+        # so any accidental call to the Docker daemon fails inside the test.
+        sdk = DockerSdkClient(client=object(), connect_on_init=False)
+        native = DockerRuntimeInterpreter(client=sdk, http_sample_executor=executor, require_invocations=True)
         return replace(registration, adapter=HttpSampleRuntimeAdapter(native, support))
 
 
@@ -187,9 +191,12 @@ class SignedHandoffServiceTests(unittest.TestCase):
             original_graph = await first.read_both(fixture.marker, focus=True)
             self.assertEqual((fixture.ready_calls, fixture.receiver_calls, ingress.calls), ([], [], []))
             first_result = await post_worker_command(first, fixture, receipt)
+            recorded = await first.read_both(fixture.marker, focus=True)
         async with public_host(fixture, registration) as restarted:
             after = await restarted.read_both(fixture.marker)
             focus = await restarted.read_both(fixture.marker, focus=True)
+            self.assertEqual(focus, recorded)
+            print(f"Fresh MCP read matched the saved activity after restart: {focus['activities'][0]['schedule_state']}", flush=True)
             replay = await post_worker_command(restarted, fixture, receipt)
             self.assertEqual(replay, first_result)
             self.assertEqual(await restarted.read_both(fixture.marker, focus=True), focus)
