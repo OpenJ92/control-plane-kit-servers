@@ -139,7 +139,7 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
         await bootstrap.create_workspace()
         with ControllerHost(factory, bootstrap, root / "controller",
                 application_boundary=ObservedExecutionBoundary) as host:
-            transport = AttachedPublicTransport(PublicHttpTransport(host.profile), runtime, placement,
+            transport = AttachedPublicTransport(PublicHttpTransport(host.profile, timeout_seconds=90), runtime, placement,
                 bootstrap.worker.identity.subject_id)
             registration = PublicRegistration(transport, workspace)
             admitted = await register_material(registration, SimpleNamespace(workspace_id=workspace,
