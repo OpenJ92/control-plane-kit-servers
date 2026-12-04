@@ -2,10 +2,13 @@
 import asyncio
 from contextlib import asynccontextmanager, contextmanager, AsyncExitStack, ExitStack
 from dataclasses import replace
+from functools import wraps
+from inspect import currentframe, iscoroutinefunction
 import socket
 from threading import Thread
 import time
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -180,6 +183,86 @@ async def post_worker_command(client, fixture, receipt):
     return response.json()
 
 
+@contextmanager
+def sample_timeline():
+    """Time real calls on the first worker request, retaining only stage names and outcomes."""
+    from control_plane_kit_servers_cpk_server.http_sample_composition import (
+        _SampleCheckInvocations, _SampleRuntimeInvocations,
+    )
+
+    from control_plane_kit_interpreters.probes import http_sample_check
+
+    started = time.monotonic()
+    events = []
+
+    def note(stage, detail):
+        events.append((time.monotonic() - started, stage, detail))
+
+    @contextmanager
+    def span(stage):
+        note(stage, "enter")
+        try:
+            yield
+        except Exception as error:
+            tb = error.__traceback__
+            while tb.tb_next:
+                tb = tb.tb_next
+            note(stage, f"{type(error).__name__} at {tb.tb_frame.f_code.co_name}:{tb.tb_lineno}")
+            raise
+        else:
+            note(stage, "return")
+
+    def observe(owner, name):
+        original = getattr(owner, name)
+        stage = f"{owner.__name__}.{name}"
+
+        @wraps(original)
+        def timed(*args, **kwargs):
+            label = stage
+            if name == "admit":
+                label += f" {args[1]}"
+            if owner is HttpSampleCheckExecutor and name == "execute":
+                policy = args[2].policy
+                note(stage, f"timeout={policy.timeout_seconds}s attempts={policy.maximum_attempts} interval={policy.interval_seconds}s")
+            with span(label):
+                return original(*args, **kwargs)
+
+        @wraps(original)
+        async def timed_async(*args, **kwargs):
+            with span(stage):
+                result = await original(*args, **kwargs)
+                if owner is SignedGatewayHttpSampleClient:
+                    note(stage, result.code.value)
+                return result
+        return patch.object(owner, name, timed_async if iscoroutinefunction(original) else timed)
+
+    require = http_sample_check._require
+
+    def observed_require(condition):
+        if condition is not True:
+            caller = currentframe().f_back
+            note("check guard", f"{caller.f_code.co_name}:{caller.f_lineno}")
+        return require(condition)
+
+    try:
+        with ExitStack() as observers:
+            observers.enter_context(patch.object(http_sample_check, "_require", observed_require))
+            for owner, names in (
+                (HttpSampleCheckExecutor, ("acquire", "execute", "_context", "_resolve", "_grants", "_samples")),
+                (_SampleCheckInvocations, ("prepare_http_sample", "admit", "record_outcome")),
+                (_SampleRuntimeInvocations, ("admit", "record_outcome")),
+                (SignedGatewayHttpSampleClient, ("dispatch",)),
+                (LocalIngress, ("resolve", "handle_async_request")),
+            ):
+                for name in names:
+                    observers.enter_context(observe(owner, name))
+            yield
+    finally:
+        note("worker request", "end")
+        for elapsed, stage, event in events:
+            print(f"sample trace +{elapsed:.4f}s {stage} {event}", flush=True)
+
+
 class SignedHandoffServiceTests(unittest.TestCase):
     async def exercise(self, fixture, ingress):
         fixture.expire_claim()
@@ -190,8 +273,11 @@ class SignedHandoffServiceTests(unittest.TestCase):
             before = await first.read_both(fixture.marker)
             original_graph = await first.read_both(fixture.marker, focus=True)
             self.assertEqual((fixture.ready_calls, fixture.receiver_calls, ingress.calls), ([], [], []))
-            first_result = await post_worker_command(first, fixture, receipt)
+            with sample_timeline():
+                first_result = await post_worker_command(first, fixture, receipt)
             recorded = await first.read_both(fixture.marker, focus=True)
+            for call in recorded["invocations"]:
+                print(f"saved invocation {call['kind']} {call['disposition']} {call['outcome']}", flush=True)
         async with public_host(fixture, registration) as restarted:
             after = await restarted.read_both(fixture.marker)
             focus = await restarted.read_both(fixture.marker, focus=True)
