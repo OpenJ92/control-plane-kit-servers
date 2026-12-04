@@ -7,6 +7,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 cd "$ROOT"
 
+PG_TEST_CASE=
 COHORT=default
 COHORT_IMAGE_ID=
 if [ "${1:-}" = --cohort ]; then
@@ -17,6 +18,10 @@ if [ "${1:-}" = --cohort ]; then
 fi
 
 case "${1:-}" in
+  --signed-handoff-postgres-tests)
+    [ "$#" = 4 ] || { echo 'expected Core/Operations, Interpreters and SDK checkouts' >&2; exit 2; }
+    POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
+    ;;
   --current-mcp-postgres-tests)
     [ "$#" = 2 ] || exit 2
     ;;
@@ -42,7 +47,7 @@ esac
 root_artifact_selection
 
 case "${1:-}" in
-  --current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
+  --signed-handoff-postgres-tests|--current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
   *)
     # Each full run takes its own baseline. Only the nested image smokes
     # receive it. Scoped commands keep their original cleanup contracts.
@@ -182,7 +187,7 @@ if [ "$COHORT" != default ]; then
   [ "$(docker image inspect --format '{{.Id}}' "$COHORT_IMAGE_ID")" = "$COHORT_IMAGE_ID" ]
   echo "cohort source=$CANDIDATE_SOURCE immutable test image=$COHORT_IMAGE_ID"
   set -- --mcp-source-tests
-else
+elif [ "${1:-}" != --signed-handoff-postgres-tests ]; then
   docker build -f Dockerfile.test -t "$IMAGE" .
 fi
 run_mcp_authoring_postgres() (
@@ -265,7 +270,14 @@ run_mcp_authoring_postgres() (
   trap 'exit 130' INT
   trap 'exit 143' TERM
   # Missing fixture images are a prerequisite failure, never an implicit pull.
-  docker image inspect postgres:16-alpine >/dev/null
+  db_image=postgres:16-alpine
+  db_health='pg_isready -U cpk -d cpk'
+  if [ -n "$PG_TEST_CASE" ]; then
+    db_health='pg_isready -h 127.0.0.1 -U cpk -d cpk'
+    db_image=$(docker image inspect --format '{{.Id}}' "$db_image")
+  else
+    docker image inspect "$db_image" >/dev/null
+  fi
   DB_NETWORK_ATTEMPTED=1
   docker network create --internal --label "org.openj92.cpk.test-run=$DB_RUN" \
     "$DB_RUN" > "$DB_RECORDS/network.id"
@@ -276,8 +288,8 @@ run_mcp_authoring_postgres() (
     --network "$DB_NETWORK_ID" --network-alias authoring-postgres \
     --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=512m \
     -e POSTGRES_DB=cpk -e POSTGRES_USER=cpk -e POSTGRES_PASSWORD=cpk \
-    --health-cmd 'pg_isready -U cpk -d cpk' --health-interval 1s \
-    --health-timeout 5s --health-retries 30 postgres:16-alpine >/dev/null
+    --health-cmd "$db_health" --health-interval 1s \
+    --health-timeout 5s --health-retries 30 "$db_image" >/dev/null
   DB_POSTGRES_ID=$(cat "$DB_RECORDS/postgres.id")
   docker start "$DB_POSTGRES_ID" >/dev/null
   health_attempt=0
@@ -293,20 +305,56 @@ run_mcp_authoring_postgres() (
   [ "$(docker network inspect --format '{{.Internal}}' "$DB_NETWORK_ID")" = true ]
   [ "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$DB_POSTGRES_ID")" = 0 ]
   DB_TEST_ATTEMPTED=1
-  docker create "$@" --pull=never --cidfile "$DB_RECORDS/test.id" \
+  if [ -n "${PG_TEST_CASE:-}" ]; then
+    set -- "$@" --network-alias api --workdir /tmp --cap-drop ALL --security-opt no-new-privileges \
+      -e "PYTHONPATH=$PG_TEST_PATH" "$PG_TEST_IMAGE" python -m unittest -v "$PG_TEST_CASE"
+  else
+    set -- "$@" -e PYTHONPATH=/app/src:/app/products/cpk_server/src:/app/products/cpk_local_gateway/src:/app/products/hello_server/src:/app/products/cloudflared_connector/src:/app/products/cpk_server/tests:/opt/cpk-test-cohort/operations/tests:/opt/cpk-test-cohort/operations \
+      "$PG_TEST_IMAGE" python -m unittest discover -s "$PG_TEST_ROOT" -p 'test_*.py' -v
+  fi
+  docker create --pull=never --cidfile "$DB_RECORDS/test.id" \
     --name "$DB_RUN-tests" --label "org.openj92.cpk.test-run=$DB_RUN" \
     --network "$DB_NETWORK_ID" \
     -e CPK_OPERATIONS_TEST_DATABASE_URL=postgresql://cpk:cpk@authoring-postgres:5432/cpk \
     -e PYTHONDONTWRITEBYTECODE=1 \
-    -e PYTHONPATH=/app/src:/app/products/cpk_server/src:/app/products/cpk_local_gateway/src:/app/products/hello_server/src:/app/products/cloudflared_connector/src:/app/products/cpk_server/tests:/opt/cpk-test-cohort/operations/tests:/opt/cpk-test-cohort/operations \
-    "$PG_TEST_IMAGE" python -m unittest discover -s "$PG_TEST_ROOT" \
-      -p 'test_*.py' -v >/dev/null
+    "$@" >/dev/null
   DB_TEST_ID=$(cat "$DB_RECORDS/test.id")
   invocation_status=0
   docker start -a "$DB_TEST_ID" || invocation_status=$?
   state=$(docker inspect --format '{{.State.Status}}|{{.State.ExitCode}}' "$DB_TEST_ID")
   [ "$invocation_status" = 0 ] && [ "$state" = 'exited|0' ]
 )
+
+if [ "${1:-}" = --signed-handoff-postgres-tests ]; then
+  # The cached Servers suite image supplies the third-party environment. Export
+  # exact Git objects so that neither installed CPK packages nor working files
+  # select the gateway, worker, interpreter or test fixtures for this proof.
+  PG_TEST_IMAGE=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+  fixture_export=$(mktemp -d /tmp/cpk-signed-handoff.XXXXXXXX)
+  trap 'rm -rf -- "$fixture_export"' EXIT
+  export_handoff_source() {
+    role=$1 repo=$2 revision=$3
+    shift 3
+    [ "$(git -C "$repo" rev-parse --verify "$revision^{commit}")" = "$revision" ] || return 1
+    mkdir "$fixture_export/$role"
+    git -C "$repo" archive --output="$fixture_export/source.tar" "$revision" "$@"
+    tar -xf "$fixture_export/source.tar" -C "$fixture_export/$role"
+    echo "handoff qualification $role=$revision"
+  }
+  export_handoff_source worker "$2" d38504dab638dff925b7e9d0475fc500c1c2aced \
+    control-plane-kit-core/src control-plane-kit-operations/src control-plane-kit-operations/tests
+  export_handoff_source interpreter "$3" aa3e0947e520c4e840fe8c1de1f44c8f3fb760e0 src
+  export_handoff_source sdk "$4" 3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a src
+  export_handoff_source gateway "$ROOT" 718d84f455721017e02c9dce1de163a768c62f67 products/cpk_local_gateway/src
+  export_handoff_source servers "$ROOT" "$(git rev-parse HEAD)" products/cpk_server
+  rm "$fixture_export/source.tar"
+  pkg=/qualified/servers/products/cpk_server
+  ops=/qualified/worker/control-plane-kit-operations
+  PG_TEST_PATH="/qualified/worker/control-plane-kit-core/src:$ops/src:$ops:$ops/tests:/qualified/interpreter/src:/qualified/sdk/src:/qualified/gateway/products/cpk_local_gateway/src:$pkg/src:$pkg/tests:$pkg/current_postgres_tests:$pkg/signed_handoff_tests"
+  PG_TEST_CASE=test_signed_handoff_service.SignedHandoffServiceTests.test_one_signed_check_on_original_attempt_and_fresh_mcp_read
+  run_mcp_authoring_postgres --mount "type=bind,source=$fixture_export,target=/qualified,readonly"
+  exit 0
+fi
 
 if [ "${1:-}" = --current-mcp-postgres-tests ]; then
   # Only export tests from the Operations commit selected in the built product.
