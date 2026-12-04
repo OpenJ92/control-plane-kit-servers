@@ -170,7 +170,7 @@ async def public_host(fixture, registration):
         yield client
 
 
-async def post_worker_command(client, fixture, receipt):
+async def post_worker_command(client, fixture, receipt, *, expected_status=200):
     path = f"/workspaces/{fixture.workspace}/runs/{fixture.run_id}/prepared-replacement-handoffs/execute"
     started_at = time.monotonic()
     response = await client.http.post(path, json={"dispatch_id": fixture.marker.invocation_id,
@@ -179,7 +179,7 @@ async def post_worker_command(client, fixture, receipt):
     print(f"worker HTTP {response.status_code} after {time.monotonic() - started_at:.2f}s; "
           f"signing roles {fixture.resolutions}, receiver responses {fixture.receiver_calls}, "
           f"application probes {fixture.ready_calls}", flush=True)
-    fixture.assertEqual(response.status_code, 200, response.text[:400])
+    fixture.assertEqual(response.status_code, expected_status, response.text[:400])
     return response.json()
 
 
@@ -313,18 +313,70 @@ class SignedHandoffServiceTests(unittest.TestCase):
                 self.assertEqual(call["invocation_id"], fixture.marker.invocation_id)
                 who = fixture.worker.subject_id
             self.assertEqual(commands[call["command_id"]]["worker_id"], who)
+        self.assert_recorded_health_evidence(fixture)
         successful = {row["activity_id"]: row["operation"] for row in before["activities"]
                       if row["schedule_state"] == "succeeded"}
         self.assertTrue(successful)
         self.assertEqual(successful, {row["activity_id"]: row["operation"] for row in after["activities"]
             if row["schedule_state"] == "succeeded" and row["activity_id"] != fixture.marker.activity_id})
         with fixture.unit_of_work() as uow:
+            rows = uow.stores.execution.ordinary_verification_invocations(fixture.marker, fixture.old_port.profile)
+            check, = (row for row in rows if row.kind.value == "ordinary-verification-check")
+            self.assertEqual(check.verification_verdict.identity.check_id, "ready")
+            self.assertEqual(check.verification_verdict.evidence.status_code, 200)
+            self.assertEqual(check.verification_verdict.outcome.value, "passed")
             self.assertEqual(uow.stores.execution.events_for_run(fixture.run_id)[:len(original[3])], original[3])
         print(f"Compiled bootstrap prefix ({len(successful)}): {list(successful.items())}; "
               f"verified {fixture.marker.activity_id}, original attempt {attempt['attempt']}, "
               f"worker {fixture.b.subject_id}; replay produced zero additional receiver calls.", flush=True)
 
+    async def interrupted_recording(self, fixture, ingress):
+        from control_plane_kit_operations.execution_invocations import ExecutionInvocationConflict
+        from control_plane_kit_servers_cpk_server.http_sample_composition import _SampleCheckInvocations
+        fixture.expire_claim()
+        approval = fixture.approval(fixture.b, fixture.preview(fixture.b))
+        registration = fixture.signed_registration(ingress)
+        original_recorder = _SampleCheckInvocations.record_verification_verdict
+        def lose_reply(port):
+            persist = original_recorder.__get__(port)
+            def record_then_interrupt(permit, verdict):
+                persist(permit, verdict)
+                raise ExecutionInvocationConflict()
+            return record_then_interrupt
+        async with public_host(fixture, registration) as first:
+            with patch.object(_SampleCheckInvocations, "record_verification_verdict", property(lose_reply)):
+                await post_worker_command(first, fixture, approval, expected_status=409)
+            stopped = await first.read_both(fixture.marker, focus=True)
+            self.assertEqual(stopped["attempts"][0]["status"], "started")
+        async with public_host(fixture, registration) as restarted:
+            await post_worker_command(restarted, fixture, approval)
+            finished = await restarted.read_both(fixture.marker, focus=True)
+        before, = stopped["attempts"]
+        after, = finished["attempts"]
+        for field in ("activity_id", "attempt", "original_event_id", "worker_id", "claim_generation"):
+            self.assertEqual(after[field], before[field])
+        self.assertEqual(after["status"], "succeeded")
+        self.assert_recorded_health_evidence(fixture)
+        self.assertEqual(ingress.calls, ["/cpk/verification/http"])
+        self.assertEqual(fixture.receiver_calls, [("GET", True, 200)])
+        self.assertCountEqual(fixture.resolutions, ["transit", "workload"])
+
+    def assert_recorded_health_evidence(self, fixture):
+        identity = fixture.old_port.started.attempt.state.identity
+        with fixture.unit_of_work() as uow:
+            attempt = uow.stores.effect_attempts.get(identity)
+            outcome = uow.stores.effect_outcomes.get(identity, attempt.latest_transition_event.event_id)
+            result = outcome.outcome.result
+            verdict, = result.observations
+            self.assertEqual(dict(result.evidence), {"action": "verified-healthy", "node_id": verdict.identity.node_id})
+
     def test_one_signed_check_on_original_attempt_and_fresh_mcp_read(self):
+        self.with_services(self.exercise)
+
+    def test_restart_finishes_recording_after_lost_verdict_acknowledgement(self):
+        self.with_services(self.interrupted_recording)
+
+    def with_services(self, exercise):
         fixture = ServiceFixture()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
@@ -335,4 +387,4 @@ class SignedHandoffServiceTests(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(listen(receiver, address="0.0.0.0", port=8000))
             port = stack.enter_context(listen(gateway))
-            asyncio.run(self.exercise(fixture, LocalIngress(port, ingress.hostname)))
+            asyncio.run(exercise(fixture, LocalIngress(port, ingress.hostname)))

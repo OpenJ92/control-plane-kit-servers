@@ -204,6 +204,11 @@ class _SampleCheckInvocations:
     def record_outcome(self, permit, outcome):
         return self.original.record_outcome(permit, outcome)
 
+    @property
+    def record_verification_verdict(self):
+        # The sender requires this port before resolving keys or sending a sample.
+        return self.original.record_verification_verdict
+
     def prepare_http_sample(self):
         from control_plane_kit_operations.http_sample_execution import PreparedHttpSampleCheck
         prepared = self.original.prepare_http_sample()

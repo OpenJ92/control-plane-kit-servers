@@ -341,9 +341,9 @@ if [ "${1:-}" = --signed-handoff-postgres-tests ]; then
     tar -xf "$fixture_export/source.tar" -C "$fixture_export/$role"
     echo "handoff qualification $role=$revision"
   }
-  export_handoff_source worker "$2" d38504dab638dff925b7e9d0475fc500c1c2aced \
+  export_handoff_source worker "$2" 9bf22607112be0f5476d160fc5302ae97b6b3b40 \
     control-plane-kit-core/src control-plane-kit-operations/src control-plane-kit-operations/tests
-  export_handoff_source interpreter "$3" 665e61dff9f3c22dde969ccc0f3b80df02f33314 src
+  export_handoff_source interpreter "$3" 21f6aea13d667ccb96ca5a4c96e07a8c5ac64ad8 src
   export_handoff_source sdk "$4" 3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a src
   export_handoff_source gateway "$ROOT" 718d84f455721017e02c9dce1de163a768c62f67 products/cpk_local_gateway/src
   export_handoff_source servers "$ROOT" "$(git rev-parse HEAD)" products/cpk_server
@@ -351,7 +351,7 @@ if [ "${1:-}" = --signed-handoff-postgres-tests ]; then
   pkg=/qualified/servers/products/cpk_server
   ops=/qualified/worker/control-plane-kit-operations
   PG_TEST_PATH="/qualified/worker/control-plane-kit-core/src:$ops/src:$ops:$ops/tests:/qualified/interpreter/src:/qualified/sdk/src:/qualified/gateway/products/cpk_local_gateway/src:$pkg/src:$pkg/tests:$pkg/current_postgres_tests:$pkg/signed_handoff_tests"
-  PG_TEST_CASE=test_signed_handoff_service.SignedHandoffServiceTests.test_one_signed_check_on_original_attempt_and_fresh_mcp_read
+  PG_TEST_CASE=test_signed_handoff_service.SignedHandoffServiceTests
   run_mcp_authoring_postgres --mount "type=bind,source=$fixture_export,target=/qualified,readonly"
   exit 0
 fi
