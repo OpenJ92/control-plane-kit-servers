@@ -1,6 +1,5 @@
 """A new operator decision authorizes two signed reads after unclassified historical returns."""
 from unittest.mock import patch
-from uuid import uuid4
 
 from control_plane_kit_core.identity import AuthenticatedPrincipal, WorkspaceGrant
 from control_plane_kit_core.operations import ControlPlaneServiceRole
@@ -76,8 +75,6 @@ async def exercise_fresh_observation(fixture, ingress):
     activity = workspace+'/runs/'+fixture.run_id
     locator = dict(run_id=fixture.run_id, activity_id=marker.activity_id, attempt=marker.attempt,
                    dispatch_id=marker.invocation_id)
-    with fixture.unit_of_work() as uow:
-        pins = uow.stores.workspaces.get(fixture.workspace)
     async with public_host(fixture, registration) as client:
         install_test_identities(client, fixture)
         before = await client.read_both(marker)
