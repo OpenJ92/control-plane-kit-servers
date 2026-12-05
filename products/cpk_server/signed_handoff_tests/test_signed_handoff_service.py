@@ -43,6 +43,7 @@ import test_run_graph_clients as graph_clients
 def listen(app, *, address="127.0.0.1", port=0):
     """An actual socket for each product; suppress credential-bearing access logs."""
     with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((address, port))
         port = sock.getsockname()[1]
         config = uvicorn.Config(app, access_log=False, log_level="error", lifespan="on")
