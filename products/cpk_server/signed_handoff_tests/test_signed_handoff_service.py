@@ -26,6 +26,7 @@ from control_plane_kit_core.http_verification_sample_installation import (
 from control_plane_kit_core.receiver_configuration import ReceiverNodeControlConfigurationCodec
 from control_plane_kit_core.receiver_management_routes import ReceiverManagementRoutesCodec
 from control_plane_kit_core.topology import DEFAULT_GRAPH_CODEC
+from control_plane_kit_core.verification import HttpCheck
 from control_plane_kit_core.secrets import SecretResolved, SecretValue
 from control_plane_kit_interpreters.docker import DockerRuntimeInterpreter
 from control_plane_kit_interpreters.docker.sdk import DockerSdkClient
@@ -95,7 +96,7 @@ class ServiceFixture(_OrdinaryHandoffContinuationFixture, unittest.TestCase):
     def resolve(self, grant):
         family = {f"secret://sample-secrets/keys/{role}": role for role in self._keys}[grant.reference.reference_id]
         self.assertEqual((grant.actor_subject, grant.workspace_id, grant.run_id, grant.activity_id),
-                         (self.b.subject_id, self.workspace, self.run_id, self.marker.activity_id))
+                         (getattr(self, "signing_actor", self.b).subject_id, self.workspace, self.run_id, self.marker.activity_id))
         self.resolutions.append(family)
         pem = self._keys[family].private_bytes(serialization.Encoding.PEM,
             serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
@@ -127,6 +128,7 @@ class ServiceFixture(_OrdinaryHandoffContinuationFixture, unittest.TestCase):
                 self.receiver_calls.append((request.method, "authorization" in request.headers, response.status_code))
             return response
 
+        @receiver.get("/live")
         @receiver.get("/ready")
         async def ready(request: Request):
             self.ready_calls.append((request.url.path, "authorization" in request.headers))
@@ -389,8 +391,17 @@ class SignedHandoffServiceTests(unittest.TestCase):
     def test_restart_finishes_recording_after_lost_verdict_acknowledgement(self):
         self.with_services(self.interrupted_recording)
 
-    def with_services(self, exercise):
-        fixture = ServiceFixture()
+    def test_fresh_signed_live_and_ready_preserve_predecessor(self):
+        from signed_health_reobservation import exercise_fresh_observation
+
+        class TwoCheckFixture(ServiceFixture):
+            sample_checks = tuple(HttpCheck(check_id=name, provider_socket="http", path="/"+name)
+                                  for name in ("live", "ready"))
+
+        self.with_services(exercise_fresh_observation, fixture_type=TwoCheckFixture)
+
+    def with_services(self, exercise, *, fixture_type=ServiceFixture):
+        fixture = fixture_type()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         self.addCleanup(fixture.tearDown)
