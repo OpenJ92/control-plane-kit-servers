@@ -34,7 +34,6 @@ from control_plane_kit_interpreters.probes.http_sample_transport import SignedGa
 from control_plane_kit_server_sdk.fastapi import install_cpk_wrapper
 from control_plane_kit_servers_cpk_local_gateway.http_sample_relay import GatewayHttpSampleRelay, GatewayHttpSampleTrust
 from control_plane_kit_servers_cpk_local_gateway.server import create_app
-from control_plane_kit_servers_cpk_server.http_sample_composition import HttpSampleRuntimeAdapter
 from tests.test_postgres_ordinary_handoff_continuation import _OrdinaryHandoffContinuationFixture
 import test_run_graph_clients as graph_clients
 
@@ -138,6 +137,9 @@ class ServiceFixture(_OrdinaryHandoffContinuationFixture, unittest.TestCase):
         return gateway, receiver
 
     def signed_registration(self, ingress):
+        # Each disposable host unloads its server modules during cleanup.
+        from control_plane_kit_servers_cpk_server.http_sample_composition import HttpSampleRuntimeAdapter
+
         support, registration = self.sample_support()
         signed_client = SignedGatewayHttpSampleClient(time.time, public_resolver=ingress, transport=ingress)
         executor = HttpSampleCheckExecutor(self, signed_client, time.time, support)
@@ -338,15 +340,24 @@ class SignedHandoffServiceTests(unittest.TestCase):
         approval = fixture.approval(fixture.b, fixture.preview(fixture.b))
         registration = fixture.signed_registration(ingress)
         original_recorder = _SampleCheckInvocations.record_verification_verdict
+        committed_verdicts = []
+
         def lose_reply(port):
             persist = original_recorder.__get__(port)
             def record_then_interrupt(permit, verdict):
                 persist(permit, verdict)
+                committed_verdicts.append(verdict)
                 raise ExecutionInvocationConflict()
             return record_then_interrupt
         async with public_host(fixture, registration) as first:
             with patch.object(_SampleCheckInvocations, "record_verification_verdict", property(lose_reply)):
                 await post_worker_command(first, fixture, approval, expected_status=409)
+            verdict, = committed_verdicts
+            with fixture.unit_of_work() as uow:
+                rows = uow.stores.execution.ordinary_verification_invocations(fixture.marker, fixture.old_port.profile)
+                check, = (row for row in rows if row.kind.value == "ordinary-verification-check")
+                self.assertEqual(check.verification_verdict, verdict)
+            self.assertEqual(fixture.receiver_calls, [("GET", True, 200)])
             stopped = await first.read_both(fixture.marker, focus=True)
             self.assertEqual(stopped["attempts"][0]["status"], "started")
         async with public_host(fixture, registration) as restarted:
@@ -360,6 +371,7 @@ class SignedHandoffServiceTests(unittest.TestCase):
         self.assert_recorded_health_evidence(fixture)
         self.assertEqual(ingress.calls, ["/cpk/verification/http"])
         self.assertEqual(fixture.receiver_calls, [("GET", True, 200)])
+        self.assertEqual(fixture.ready_calls, [("/ready", False)])
         self.assertCountEqual(fixture.resolutions, ["transit", "workload"])
 
     def assert_recorded_health_evidence(self, fixture):
