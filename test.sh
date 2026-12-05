@@ -341,7 +341,7 @@ if [ "${1:-}" = --signed-handoff-postgres-tests ]; then
     tar -xf "$fixture_export/source.tar" -C "$fixture_export/$role"
     echo "handoff qualification $role=$revision"
   }
-  export_handoff_source worker "$2" 32b3e1f44b7503e440ba793cb6c5c8deed46e29d \
+  export_handoff_source worker "$2" 74f6acbd1ee92d38a6443c4bb249db0d1159593d \
     control-plane-kit-core/src control-plane-kit-operations/src control-plane-kit-operations/tests
   export_handoff_source interpreter "$3" 21f6aea13d667ccb96ca5a4c96e07a8c5ac64ad8 src
   export_handoff_source sdk "$4" 3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a src
