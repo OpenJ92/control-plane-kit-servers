@@ -86,3 +86,11 @@ observations and declarations without claiming measured native-version or
 entrypoint bytes. Raw attrs, logs, paths, environment and credential values are
 not exported. The separate shell summary below does not certify Python-owned
 resource absence; the normal final residue audit retains that responsibility.
+
+On the first disposable startup, the witness records each unauthenticated
+readiness request's timing and HTTP status or transport error during the existing
+10-second wait for a 401. An observer samples the container's listening sockets
+for the native and management ports on the same Docker VM monotonic clock. The
+observer can see a late listener for up to 20 seconds. Its observations cannot
+turn a missed denial into a pass. The subsequent signed and lifecycle checks
+still run after a successful denial.
