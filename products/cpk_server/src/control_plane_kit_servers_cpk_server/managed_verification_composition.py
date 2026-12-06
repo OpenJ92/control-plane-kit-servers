@@ -24,6 +24,12 @@ def native_verification_executors(registration, plan, pair):
         retained = compile_retained_image_declared_checks_activity_plan(*pair)
         if plan == retained and retained.ready_for_execution:
             return dict(http_sample_executor=registration.adapter.http_sample_executor)
+        # The default distribution predates this compiler. Only installations
+        # that can reproduce the exact configuration plan may dispatch its check.
+        from control_plane_kit_core import planning
+        configuration = getattr(planning, "compile_retained_configuration_declared_checks_activity_plan", None)
+        if configuration is not None and plan.ready_for_execution and plan == configuration(*pair):
+            return dict(http_sample_executor=registration.adapter.http_sample_executor)
     if "managed_verification_support" in options:
         from control_plane_kit_core.planning import compile_managed_verification_bootstrap_activity_plan
         canonical = compile_managed_verification_bootstrap_activity_plan(*pair)
