@@ -91,3 +91,11 @@ sample includes its start and end in milliseconds after the last alias sample
 401 can show that the gateway became reachable by then. The
 original alias failure still decides the test. Only fixed categories, HTTP
 statuses and timings are reported, including when a diagnostic is unavailable.
+
+The malformed-configuration case retains its single 20-second Docker wait and
+requires a nonzero exit status. Its timing record names the wrapper, gives the
+client wait duration and compares the Docker start and finish timestamps with
+the wait's end. A negative exit-to-wait-end interval means Docker recorded the
+exit after the client stopped waiting. After a wait error it inspects the state
+for up to 15 seconds before cleanup and still propagates the original error.
+Only the timing of a recognized rejection message is reported.
