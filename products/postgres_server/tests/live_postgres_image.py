@@ -431,15 +431,63 @@ def health(container, token: str | None) -> tuple[int, dict]:
 
 
 def wait_listener_denial(container, seconds: float = 10.0) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        try:
-            status, _ = health(container, None)
-            require(status == 401, "management accepted missing credential")
-            return
-        except OSError:
-            time.sleep(0.05)
-    raise AssertionError("PostgreSQL management listener did not become available")
+    started = time.monotonic()
+    deadline = started + seconds
+    attempts = []
+    try:
+        while time.monotonic() < deadline:
+            sample = {"start_ms": round(1000 * (time.monotonic() - started))}
+            attempts.append(sample)
+            try:
+                status, _ = health(container, None)
+                sample.update(end_ms=round(1000 * (time.monotonic() - started)), status=status)
+                require(status == 401, "management accepted missing credential")
+                return
+            except OSError as error:
+                sample.update(end_ms=round(1000 * (time.monotonic() - started)),
+                              error=type(error).__name__, errno=error.errno)
+                time.sleep(0.05)
+        raise AssertionError("PostgreSQL management listener did not become available")
+    finally:
+        print(json.dumps({"client_probe_start_monotonic": started, "deadline_s": seconds,
+                          "attempts": attempts}), flush=True)
+
+
+def observe_listeners(container):
+    # Both processes use the Docker VM's monotonic clock. No extra network probes.
+    script = """
+import json, time
+from pathlib import Path
+end = time.monotonic() + 20
+previous = None
+samples = []
+while time.monotonic() < end:
+    before = time.monotonic()
+    ports = set()
+    for path in (Path('/proc/net/tcp'), Path('/proc/net/tcp6')):
+        if path.exists():
+            for row in path.read_text().splitlines()[1:]:
+                fields = row.split()
+                if fields[3] == '0A':
+                    ports.add(int(fields[1].split(':')[-1], 16))
+    state = [p for p in (5432, 8000) if p in ports]
+    after = time.monotonic()
+    if not samples or samples[-1]['listening'] != state:
+        samples.append(dict(last_scan_start=previous, scan_end=after, listening=state))
+    if 8000 in state:
+        break
+    previous = before
+    time.sleep(0.05)
+print(json.dumps(dict(kernel_listener_changes=samples, observation_ended=time.monotonic())))
+"""
+    try:
+        observation = container.exec_run(("python3", "-c", script))
+        if observation.exit_code == 0:
+            print(json.dumps(json.loads(observation.output)), flush=True)
+        else:
+            print(json.dumps({"listener_observer_exit": observation.exit_code}), flush=True)
+    except Exception as error:
+        print(json.dumps({"listener_observer_error": type(error).__name__}), flush=True)
 
 
 def wait_health(container, token: str, expected: str, seconds: float = 45.0) -> None:
@@ -739,8 +787,13 @@ def exercise(client, image) -> None:
         first = create(client, image.id, network.name, data.name, "first", init=True)
         containers.append(first)
         first.start()
-        wait_running(first)
-        wait_listener_denial(first)
+        observer = threading.Thread(target=observe_listeners, args=(first,))
+        observer.start()
+        try:
+            wait_running(first)
+            wait_listener_denial(first)
+        finally:
+            observer.join()
         require(health(first, wrong)[0] == 401, "management accepted mismatched credential")
         # Management now starts after the final native listener, following init
         # SQL. UNKNOWN remains a SQL-readiness outcome, not a guaranteed phase.

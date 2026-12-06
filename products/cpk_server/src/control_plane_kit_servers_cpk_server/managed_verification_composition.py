@@ -21,8 +21,16 @@ def native_verification_executors(registration, plan, pair):
     if plan == legacy and legacy.ready_for_execution:
         return dict(http_sample_executor=registration.adapter.http_sample_executor)
     if pair[0].graph.nodes and any(type(activity.operation) is WaitForHealthy for activity in plan.activities):
-        retained = compile_retained_image_declared_checks_activity_plan(*pair)
-        if plan == retained and retained.ready_for_execution:
+        from control_plane_kit_core import planning
+        recognize = getattr(planning, "match_retained_replacement_checks", None)
+        if recognize is None:
+            # Installed releases predating the shared rule support only the image profile.
+            retained = compile_retained_image_declared_checks_activity_plan(*pair)
+            samples_selected = retained.ready_for_execution and plan == retained
+        else:
+            matched = recognize(plan, *pair)
+            samples_selected = matched is not None and bool(matched.check_ids)
+        if samples_selected:
             return dict(http_sample_executor=registration.adapter.http_sample_executor)
     if "managed_verification_support" in options:
         from control_plane_kit_core.planning import compile_managed_verification_bootstrap_activity_plan

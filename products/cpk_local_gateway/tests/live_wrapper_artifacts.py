@@ -4,6 +4,7 @@ The same socket checks accept source IDs or genuine cached published digests.
 No registry login/pull, CPK orchestration, provider mutation or synthetic health.
 """
 from dataclasses import replace
+from datetime import datetime
 from ipaddress import IPv4Address
 import json
 from pathlib import Path
@@ -176,6 +177,53 @@ def _wait_for_gateway_listener(process, network_id):
     raise AssertionError(failure + " " + label + "=" + json.dumps(observations, separators=(",", ":")))
 
 
+def _report_malformed_exit(process, role, began, elapsed, wait_end, status, error):
+    timing = dict(role=role, wait_ms=round(elapsed * 1000), timeout_s=20,
+                  returned_status=status, wait_error=error)
+    try:
+        process.reload()
+        state = process.attrs["State"]
+        timing["first_observed_state"] = state["Status"]
+        # Following a failed wait, observe a possible late exit before fixture cleanup.
+        # These observations cannot turn a failed wait into a passing test.
+        cutoff = time.monotonic() + 15
+        while error and state["Running"] and time.monotonic() < cutoff:
+            time.sleep(0.25)
+            process.reload()
+            state = process.attrs["State"]
+        timing["last_observed_state"] = state["Status"]
+        started = datetime.fromisoformat(state["StartedAt"]).timestamp()
+        if state["Status"] == "exited":
+            finished = datetime.fromisoformat(state["FinishedAt"]).timestamp()
+            timing.update(exit_code=state["ExitCode"], start_to_exit_ms=round((finished - started) * 1000),
+                          wait_start_to_exit_ms=round((finished - began) * 1000),
+                          exit_to_wait_end_ms=round((wait_end - finished) * 1000))
+        for line in process.logs(timestamps=True, tail=20).splitlines():
+            stamp, _, message = line.partition(b" ")
+            if (message.strip() == b"gateway startup configuration is invalid"
+                    or message.startswith(b"hello-server configuration error:")):
+                rejected = datetime.fromisoformat(stamp.decode("ascii")).timestamp()
+                timing["start_to_rejection_ms"] = round((rejected - started) * 1000)
+                break
+    except Exception as exc:
+        timing["observation_error"] = type(exc).__name__
+    print(json.dumps({"malformed_config_exit": timing}), flush=True)
+
+
+def _wait_for_malformed_exit(process, role):
+    began = time.time()
+    tick = time.monotonic()
+    status = error = None
+    try:
+        status = process.wait(timeout=20)["StatusCode"]
+    except Exception as exc:
+        error = type(exc).__name__
+        raise
+    finally:
+        _report_malformed_exit(process, role, began, time.monotonic() - tick, time.time(), status, error)
+    assert status != 0, "artifact accepted malformed configuration"
+
+
 def _controls(origin, value, sensitive):
     static_token = None
     for static, kind, path in (
@@ -340,7 +388,7 @@ def exercise_wrapper_artifacts(*, engine, sdk, resources, labels, network_id,
             artifacts = (hello_artifact,) if name == "hello" else gateway.artifacts
             malformed = (*artifacts[:-1], replace(artifacts[-1], content="{}", source_digest=None))
             refused = launch(name, malformed, {}, "malformed-" + uuid4().hex)
-            assert refused.wait(timeout=20)["StatusCode"] != 0, "artifact accepted malformed configuration"
+            _wait_for_malformed_exit(refused, name)
         for process, uid in ((hello_process, 10002), (gateway_process, 10005)):
             observed = process.exec_run(["python", "-B", "-c", "import os; print(os.getuid())"])
             assert observed.exit_code == 0 and observed.output.strip() == str(uid).encode()

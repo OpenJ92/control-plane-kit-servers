@@ -20,6 +20,14 @@ from child_graph_fixture import synthetic_child
 
 class RetainedHealthDispatchTests(TestCase):
     def test_selector_accepts_only_exact_declared_check_plan_with_installed_sample(self):
+        self._verify_replacement(configuration_change=False)
+
+    def test_configuration_replacement_uses_only_supported_declared_checks(self):
+        self._verify_replacement(configuration_change=True)
+
+    def _verify_replacement(self, *, configuration_change):
+        from control_plane_kit_core.configuration import ConfigurationArtifact, ConfigurationMediaType
+        from control_plane_kit_core.environment import PublicStaticEnvironmentBinding
         # Earlier import-isolation tests reload the server modules. Compose the
         # worker with the classes in use when this test actually runs.
         from control_plane_kit_interpreters.docker.runtime import DockerRuntimeInterpreter
@@ -41,22 +49,23 @@ class RetainedHealthDispatchTests(TestCase):
         connector = documents[product_reference_in_node(current.node(ingress.connector_node_id))]
         cpk, = (node for node in current.nodes.values() if node.node_id.endswith("-cpk"))
         product = documents[product_reference_in_node(cpk)].product
-        successor = ProductDescriptorCodec().encode_document(replace(product,
-            identity=replace(product.identity, contract_revision=product.identity.contract_revision + 1),
-            image=replace(product.image, digest="sha256:" + "e" * 64)))
-        documents[ProductReference.from_document(successor)] = successor
-        desired = current.update_node(replace(cpk, metadata={**cpk.metadata,
-            "product_identity": successor.product.identity.key, "product_descriptor_digest": successor.content_digest,
-            "oci_image": successor.product.image.execution_reference}))
+        if configuration_change:
+            settings = ConfigurationArtifact("settings", "/etc/cpk/settings.json", ConfigurationMediaType.JSON, "{}")
+            desired = current.update_node(replace(cpk,
+                configuration_artifacts=(*cpk.configuration_artifacts, settings),
+                public_environment=(*cpk.public_environment, PublicStaticEnvironmentBinding("SETTINGS_FILE", settings.target_path))))
+            compiler = getattr(core, "compile_retained_configuration_declared_checks_activity_plan", None)
+        else:
+            successor = ProductDescriptorCodec().encode_document(replace(product,
+                identity=replace(product.identity, contract_revision=product.identity.contract_revision + 1),
+                image=replace(product.image, digest="sha256:" + "e" * 64)))
+            documents[ProductReference.from_document(successor)] = successor
+            desired = current.update_node(replace(cpk, metadata={**cpk.metadata,
+                "product_identity": successor.product.identity.key, "product_descriptor_digest": successor.content_digest,
+                "oci_image": successor.product.image.execution_reference}))
+            compiler = core.compile_retained_image_declared_checks_activity_plan
         pair = validate_graph(current), validate_graph(desired)
-        plan = core.compile_retained_image_declared_checks_activity_plan(*pair)
-        self.assertTrue(plan.ready_for_execution)
-        self.assertEqual(len(current.nodes), 8)
-        self.assertEqual(len(plan.activities), 6)
-        self.assertCountEqual([type(a.operation) for a in plan.activities], [
-            core.ObserveManagementBootstrap, core.ObserveManagementBootstrap, core.ObserveManagementBootstrap,
-            ReconcileNode, core.ObserveNodeHealth, WaitForHealthy])
-
+        plan = (compiler or core.compile_graph_activity_plan)(*pair)
         resolver = Mock()
         provider = Mock()
         sdk = DockerSdkClient(client=provider, connect_on_init=False)
@@ -66,6 +75,19 @@ class RetainedHealthDispatchTests(TestCase):
             resolver=resolver, public_resolver=None, clock=lambda: 0)
         registration = RuntimeAdapterRegistration(adapter, invocation_profile="cpk.semantic-invocations.v1",
             ordinary_verification_invocations=True, http_sample_support=samples)
+        if compiler is None or (configuration_change and not hasattr(core, "match_retained_replacement_checks")):
+            # The default distribution predates the configuration-update profile.
+            self.assertEqual(native_verification_executors(registration, plan, pair), {})
+            self.assertEqual(provider.mock_calls, [])
+            self.assertEqual(resolver.mock_calls, [])
+            return
+        self.assertTrue(plan.ready_for_execution)
+        self.assertEqual(len(current.nodes), 8)
+        self.assertEqual(len(plan.activities), 6)
+        self.assertCountEqual([type(a.operation) for a in plan.activities], [
+            core.ObserveManagementBootstrap, core.ObserveManagementBootstrap, core.ObserveManagementBootstrap,
+            ReconcileNode, core.ObserveNodeHealth, WaitForHealthy])
+
         self.assertEqual(native_verification_executors(registration, plan, pair),
             {"http_sample_executor": adapter.http_sample_executor})
         native = DockerManagedNativeConnection(clients, connector, lambda: datetime.now(timezone.utc),
