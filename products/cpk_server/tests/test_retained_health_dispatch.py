@@ -75,7 +75,7 @@ class RetainedHealthDispatchTests(TestCase):
             resolver=resolver, public_resolver=None, clock=lambda: 0)
         registration = RuntimeAdapterRegistration(adapter, invocation_profile="cpk.semantic-invocations.v1",
             ordinary_verification_invocations=True, http_sample_support=samples)
-        if compiler is None:
+        if compiler is None or (configuration_change and not hasattr(core, "match_retained_replacement_checks")):
             # The default distribution predates the configuration-update profile.
             self.assertEqual(native_verification_executors(registration, plan, pair), {})
             self.assertEqual(provider.mock_calls, [])
