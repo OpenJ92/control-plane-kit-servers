@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
@@ -161,7 +162,8 @@ def safe_http_status(value: object) -> int | None:
 
 def validated_advancement_diagnostic(value: object, correlation: object) -> dict[str, object] | None:
     """Copy only the closed owner vocabulary bound to the requested coordinates."""
-    if (type(value) is not dict or set(value) != {"stage", "reason", "acceptance", "correlation"}
+    required = {"stage", "reason", "acceptance", "correlation"}
+    if (type(value) is not dict or set(value) not in (required, required | {"blocker"})
             or value["acceptance"] != "unverified" or type(value["correlation"]) is not dict
             or type(correlation) is not dict
             or set(correlation) != {"workspace_id", "run_id", "plan_id", "idempotency_key"}
@@ -170,6 +172,17 @@ def validated_advancement_diagnostic(value: object, correlation: object) -> dict
     try:
         owner = CurrentGraphAdvancementFailure(value["stage"], value["reason"], **correlation)
         result = owner.descriptor()
+        if "blocker" in value:
+            blocker = value["blocker"]
+            if (owner.stage != "publication" or owner.reason != "conflict"
+                    or type(blocker) is not dict or set(blocker) != {"request_id", "run_id", "next_action"}
+                    or blocker["next_action"] != "inspect-run-history"
+                    or blocker["run_id"] == owner.run_id):
+                return None
+            for key in ("request_id", "run_id"):
+                if type(blocker[key]) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}", blocker[key]):
+                    return None
+            result["blocker"] = dict(blocker)
         envelope = {"error": {"status": 500, "message": "application service failed", "diagnostic": result}}
         if len(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAXIMUM_ADVANCEMENT_ERROR_BYTES:
             return None

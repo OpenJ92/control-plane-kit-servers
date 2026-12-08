@@ -962,6 +962,18 @@ class TopologyClientTests(unittest.TestCase):
             ("unreadable", valid, 500, False), ("close-failure", valid, 500, False),
             ("other-route", valid, 500, False),
             ("denied", valid, 403, False), ("unauthenticated", valid, 401, False)]
+        blocker = {"request_id": "req-older", "run_id": "run-older", "next_action": "inspect-run-history"}
+        conflict = {**diagnostic, "reason": "conflict", "blocker": blocker}
+        cases.append(("blocker", wire(conflict), 500, True))
+        for label, bad in (
+            ("same-run", {"run_id": correlation["run_id"]}),
+            ("oversized-id", {"request_id": "a" * 201}),
+            ("unsafe-id", {"run_id": "run\ncanary"}),
+            ("wrong-action", {"next_action": "retry"}),
+            ("extra-blocker-key", {"private": "body-canary"}),
+        ):
+            cases.append((label, wire({**conflict, "blocker": {**blocker, **bad}}), 500, False))
+        cases.append(("wrong-reason", wire({**diagnostic, "blocker": blocker}), 500, False))
         for key in correlation:
             cases.append((key, wire({**diagnostic, "correlation": {**correlation, key: "foreign-canary"}}), 500, False))
         class Body(io.BytesIO):
@@ -990,7 +1002,8 @@ class TopologyClientTests(unittest.TestCase):
                 self.assertIsNone(captured.exception.__context__)
                 self.assertEqual(isinstance(captured.exception, ClientAuthorizationError), status in (401, 403))
                 self.assertEqual(captured.exception.http_status, None if status in (True, 401, 403) else status)
-                self.assertEqual(captured.exception.diagnostic, diagnostic if accepted else None)
+                expected = conflict if name == "blocker" else diagnostic
+                self.assertEqual(captured.exception.diagnostic, expected if accepted else None)
                 self.assertNotIn("canary", str(captured.exception))
 
     def test_injected_transport_diagnostic_is_rebound_before_journal_storage(self) -> None:

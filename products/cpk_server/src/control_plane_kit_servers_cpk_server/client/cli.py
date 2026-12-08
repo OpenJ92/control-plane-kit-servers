@@ -349,6 +349,9 @@ def _render(result: ClientResult, *, json_output: bool) -> None:
     if "diagnostic" in value:
         diagnostic = value["diagnostic"]
         print(f"advancement diagnostic: {diagnostic['stage']} / {diagnostic['reason']} / {diagnostic['acceptance']}")
+        if "blocker" in diagnostic:
+            blocker = diagnostic["blocker"]
+            print(f"Inspect run {blocker['run_id']} for competing request {blocker['request_id']}.")
     if result.required_scope is not None:
         print(f"required authorization: {result.required_scope}")
     if result.destructive is not None:
