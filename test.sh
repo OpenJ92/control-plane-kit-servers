@@ -8,6 +8,8 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 cd "$ROOT"
 
 PG_TEST_CASE=
+PG_TEST_PATH=
+CURRENT_SOURCE=
 COHORT=default
 COHORT_IMAGE_ID=
 if [ "${1:-}" = --cohort ]; then
@@ -23,7 +25,16 @@ case "${1:-}" in
     POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
     ;;
   --current-mcp-postgres-tests)
-    [ "$#" = 2 ] || exit 2
+    case "$#" in
+      2) ;;
+      3)
+        CURRENT_SOURCE=$3
+        [ "${#CURRENT_SOURCE}" = 40 ] || exit 2
+        [ "$(git -C "$2" rev-parse --verify "$CURRENT_SOURCE^{commit}")" = "$CURRENT_SOURCE" ] || exit 2
+        POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
+        ;;
+      *) exit 2 ;;
+    esac
     ;;
   --bootstrap-packaged-schema-tests)
     [ "$#" = 1 ] || exit 2
@@ -187,7 +198,7 @@ if [ "$COHORT" != default ]; then
   [ "$(docker image inspect --format '{{.Id}}' "$COHORT_IMAGE_ID")" = "$COHORT_IMAGE_ID" ]
   echo "cohort source=$CANDIDATE_SOURCE immutable test image=$COHORT_IMAGE_ID"
   set -- --mcp-source-tests
-elif [ "${1:-}" != --signed-handoff-postgres-tests ]; then
+elif [ "${1:-}" != --signed-handoff-postgres-tests ] && [ -z "$CURRENT_SOURCE" ]; then
   docker build -f Dockerfile.test -t "$IMAGE" .
 fi
 run_mcp_authoring_postgres() (
@@ -272,7 +283,7 @@ run_mcp_authoring_postgres() (
   # Missing fixture images are a prerequisite failure, never an implicit pull.
   db_image=postgres:16-alpine
   db_health='pg_isready -U cpk -d cpk'
-  if [ -n "$PG_TEST_CASE" ]; then
+  if [ -n "$PG_TEST_PATH" ]; then
     db_health='pg_isready -h 127.0.0.1 -U cpk -d cpk'
     db_image=$(docker image inspect --format '{{.Id}}' "$db_image")
   else
@@ -305,12 +316,16 @@ run_mcp_authoring_postgres() (
   [ "$(docker network inspect --format '{{.Internal}}' "$DB_NETWORK_ID")" = true ]
   [ "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$DB_POSTGRES_ID")" = 0 ]
   DB_TEST_ATTEMPTED=1
-  if [ -n "${PG_TEST_CASE:-}" ]; then
-    set -- "$@" --network-alias api --workdir /tmp --cap-drop ALL --security-opt no-new-privileges \
-      -e "PYTHONPATH=$PG_TEST_PATH" "$PG_TEST_IMAGE" python -m unittest -v "$PG_TEST_CASE"
+  if [ -n "$PG_TEST_PATH" ]; then
+    set -- "$@" --network-alias api --workdir /tmp --cap-drop ALL --security-opt no-new-privileges
   else
-    set -- "$@" -e PYTHONPATH=/app/src:/app/products/cpk_server/src:/app/products/cpk_local_gateway/src:/app/products/hello_server/src:/app/products/cloudflared_connector/src:/app/products/cpk_server/tests:/opt/cpk-test-cohort/operations/tests:/opt/cpk-test-cohort/operations \
-      "$PG_TEST_IMAGE" python -m unittest discover -s "$PG_TEST_ROOT" -p 'test_*.py' -v
+    PG_TEST_PATH=/app/src:/app/products/cpk_server/src:/app/products/cpk_local_gateway/src:/app/products/hello_server/src:/app/products/cloudflared_connector/src:/app/products/cpk_server/tests:/opt/cpk-test-cohort/operations/tests:/opt/cpk-test-cohort/operations
+  fi
+  set -- "$@" -e "PYTHONPATH=$PG_TEST_PATH" "$PG_TEST_IMAGE" python -m unittest
+  if [ -n "$PG_TEST_CASE" ]; then
+    set -- "$@" -v "$PG_TEST_CASE"
+  else
+    set -- "$@" discover -s "$PG_TEST_ROOT" -p 'test_*.py' -v
   fi
   docker create --pull=never --cidfile "$DB_RECORDS/test.id" \
     --name "$DB_RUN-tests" --label "org.openj92.cpk.test-run=$DB_RUN" \
@@ -357,8 +372,29 @@ if [ "${1:-}" = --signed-handoff-postgres-tests ]; then
 fi
 
 if [ "${1:-}" = --current-mcp-postgres-tests ]; then
-  # Only export tests from the Operations commit selected in the built product.
   PG_TEST_IMAGE=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+  if [ -n "$CURRENT_SOURCE" ]; then
+    # Exercise committed candidate sources with the cached product's third-party
+    # packages. This qualifies source composition, not the eventual image.
+    fixture_export=$(mktemp -d /tmp/cpk-mcp-renewal.XXXXXXXX)
+    trap 'rm -rf -- "$fixture_export"' EXIT
+    server_revision=$(git rev-parse HEAD)
+    mkdir "$fixture_export/owners" "$fixture_export/servers"
+    git -C "$2" archive --output="$fixture_export/owners.tar" "$CURRENT_SOURCE" \
+      control-plane-kit-core/src control-plane-kit-operations/src control-plane-kit-operations/tests
+    tar -xf "$fixture_export/owners.tar" -C "$fixture_export/owners"
+    git archive --output="$fixture_export/servers.tar" "$server_revision" src products
+    tar -xf "$fixture_export/servers.tar" -C "$fixture_export/servers"
+    rm "$fixture_export/owners.tar" "$fixture_export/servers.tar"
+    pkg=/qualified/servers/products/cpk_server
+    ops=/qualified/owners/control-plane-kit-operations
+    PG_TEST_ROOT=$pkg/current_postgres_tests
+    PG_TEST_PATH=/qualified/owners/control-plane-kit-core/src:$ops/src:$ops:$ops/tests:/qualified/servers/src:$pkg/src:$pkg/tests
+    echo "MCP PostgreSQL source qualification servers=$server_revision owners=$CURRENT_SOURCE image=$PG_TEST_IMAGE"
+    run_mcp_authoring_postgres --mount "type=bind,source=$fixture_export,target=/qualified,readonly"
+    exit 0
+  fi
+  # For image acceptance, take only fixtures from its selected Operations commit.
   PG_TEST_ROOT=products/cpk_server/current_postgres_tests
   revision=$(docker run --rm --network none "$PG_TEST_IMAGE" python -c \
     'import json; print(json.load(open("coordinates/server-products.json"))["upstreams"]["control_plane_kit_operations_commit"])')
