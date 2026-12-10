@@ -30,6 +30,16 @@ class RenewalTransportTests(StandardMcpFixture, unittest.IsolatedAsyncioTestCase
             self.assertEqual(set(tools[RECEIPT].input_schema["required"]),
                              {*COORDINATES, "action_id"})
 
+    async def test_http_rejects_ambiguous_confirmation_and_unexpected_query_fields(self):
+        path = "/workspaces/workspace-a/runs/run-a/lease-renewal"
+        ambiguous = await self.http.post(
+            path + "/confirm",
+            content=b'{"proposal_fingerprint":"first","proposal_fingerprint":"second","idempotency_key":"key"}',
+        )
+        self.assertEqual(ambiguous.status_code, 400)
+        self.assertEqual((await self.http.get(path + "?limit=1")).status_code, 400)
+        self.assertFalse(any(service.requests for service in self.host.services.values()))
+
     async def test_malformed_arguments_never_reach_the_owner(self):
         confirmation = {**COORDINATES, "proposal_fingerprint": "a" * 64,
                         "idempotency_key": "renew-this-boundary"}
