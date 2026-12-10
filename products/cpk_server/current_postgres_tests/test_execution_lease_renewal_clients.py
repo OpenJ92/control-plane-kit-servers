@@ -29,6 +29,8 @@ class RenewalTransportTests(StandardMcpFixture, unittest.IsolatedAsyncioTestCase
                              {*COORDINATES, "proposal_fingerprint", "idempotency_key"})
             self.assertEqual(set(tools[RECEIPT].input_schema["required"]),
                              {*COORDINATES, "action_id"})
+            self.assertEqual(tools[RECEIPT].input_schema["properties"]["action_id"]["maxLength"], 512)
+            self.assertEqual(tools[CONFIRM].input_schema["properties"]["idempotency_key"]["maxLength"], 200)
 
     async def test_http_rejects_ambiguous_confirmation_and_unexpected_query_fields(self):
         path = "/workspaces/workspace-a/runs/run-a/lease-renewal"
@@ -47,6 +49,7 @@ class RenewalTransportTests(StandardMcpFixture, unittest.IsolatedAsyncioTestCase
             for tool, arguments in (
                 (PREVIEW, {**COORDINATES, "worker_id": "other-worker"}),
                 (RECEIPT, {**COORDINATES, "action_id": ""}),
+                (RECEIPT, {**COORDINATES, "action_id": "x" * 513}),
                 (CONFIRM, {**confirmation, "scopes": ["recovery:renew-claim"]}),
                 (CONFIRM, {**confirmation, "lease_duration_seconds": 999}),
                 (CONFIRM, {**confirmation, "idempotency_key": "x" * 201}),

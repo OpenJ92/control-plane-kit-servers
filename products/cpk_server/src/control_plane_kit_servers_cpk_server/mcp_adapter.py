@@ -262,7 +262,7 @@ def _input_schema(route, *, supports_recipe=True):
         identity = {"type": "string", "minLength": 1, "maxLength": 200}
         fields = {"workspace_id": {**identity, "maxLength": 512}, "run_id": identity}
         if route.route_id == "read.execution-lease-renewal-receipt":
-            fields["action_id"] = identity
+            fields["action_id"] = {**identity, "maxLength": 512}
         elif route.route_id == "command.execution-lease-renewal.confirm":
             fields["proposal_fingerprint"] = {
                 "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"}
