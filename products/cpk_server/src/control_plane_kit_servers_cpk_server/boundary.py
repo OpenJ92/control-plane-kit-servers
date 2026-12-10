@@ -310,7 +310,10 @@ def _http_response(
 ) -> CpkServerBoundaryResponse:
     if isinstance(response, CpkServerBoundaryResponse):
         return response
-    if route.service_role is ControlPlaneServiceRole.AUTHORIZATION or route.route_id == "read.run-graph":
+    if route.service_role is ControlPlaneServiceRole.AUTHORIZATION or route.route_id in {
+        "read.run-graph", "read.execution-lease-renewal", "command.execution-lease-renewal.confirm",
+        "read.execution-lease-renewal-receipt",
+    }:
         if _json_frame_error(response, route.response_schema.max_bytes) is not None:
             # A command may already have committed. This says nothing about
             # rollback, replay safety or the command's durable outcome.
@@ -399,7 +402,8 @@ def _decode_http_payload(
         return {}
     try:
         decoded = (_strict_json_object(body.decode("utf-8"))
-            if route.service_role is ControlPlaneServiceRole.AUTHORIZATION
+            if (route.service_role is ControlPlaneServiceRole.AUTHORIZATION
+                or route.route_id == "command.execution-lease-renewal.confirm")
             else json.loads(body.decode("utf-8")))
     except (UnicodeDecodeError, ValueError, RecursionError):
         return _error(400, "invalid JSON request body")
@@ -419,6 +423,8 @@ def _decode_http_read_query(
 
     administration_fields = {
         "read.run-graph": {"activity_id"},
+        "read.execution-lease-renewal": set(),
+        "read.execution-lease-renewal-receipt": set(),
         "read.workspace-permissions": {"limit", "after"},
         "read.workspace-permission": {"target"},
         "read.workspace-permission-history": {"target", "limit", "after"},
