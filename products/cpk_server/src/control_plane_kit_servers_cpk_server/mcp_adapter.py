@@ -259,14 +259,14 @@ def _input_schema(route, *, supports_recipe=True):
         "read.execution-lease-renewal", "read.execution-lease-renewal-receipt",
         "command.execution-lease-renewal.confirm",
     }:
-        identity = {"type": "string", "minLength": 1, "maxLength": 512}
-        fields = {"workspace_id": identity, "run_id": identity}
+        identity = {"type": "string", "minLength": 1, "maxLength": 200}
+        fields = {"workspace_id": {**identity, "maxLength": 512}, "run_id": identity}
         if route.route_id == "read.execution-lease-renewal-receipt":
             fields["action_id"] = identity
         elif route.route_id == "command.execution-lease-renewal.confirm":
             fields["proposal_fingerprint"] = {
                 "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"}
-            fields["idempotency_key"] = {**identity, "maxLength": 200}
+            fields["idempotency_key"] = identity
         return _closed_schema(fields)
     if route.route_id == "command.deployment.admit":
         text = {"type": "string", "minLength": 1}

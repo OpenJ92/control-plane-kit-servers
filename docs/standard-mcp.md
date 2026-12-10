@@ -27,6 +27,28 @@ carry different evidence. An empty invocation list alone cannot establish that
 a call never reached a provider. A fresh read has its own observation time.
 Permission to inspect a run grants no permission to retry it.
 
+## Renew an expired claim between activities
+
+On a standard server that advertises `preview_execution_lease_renewal`, supply
+the workspace and original run ID. A workspace reader can inspect the completed
+and ready activities, the assigned worker, its lease generation and the last
+recorded event. If the proposal is ineligible, inspect the reason and the Run
+Graph before deciding what to do.
+
+To renew, an operator with `recovery:renew-claim` in that workspace calls
+`confirm_execution_lease_renewal` with the same coordinates, the preview's
+`proposal_fingerprint` and a caller-owned `idempotency_key`. CPK rechecks the
+grant and checkpoint. An accepted decision gives the same worker a new lease
+generation for 600 seconds. The worker still has to request execution under
+its own grant.
+
+Keep the action ID from the decision. Reconnect as the same operator and call
+`get_execution_lease_renewal_receipt` with the workspace, run and action ID.
+Receipt readback requires workspace read access. If the confirmation reply was
+lost, the operator can submit the exact original fingerprint and key while the
+renewal grant is current to recover the recorded receipt. The restricted
+grandparent MCP profile offers only its four saved-state reads.
+
 ## Selecting a saved revision as Desired
 
 In the standard authoring profile, use `get_desired_topology_draft_revision` to inspect the exact
