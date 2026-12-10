@@ -56,3 +56,17 @@ class RestrictedRenewalTransportTests(StandardMcpFixture, unittest.IsolatedAsync
                 result = await client.call_tool(name, {})
                 self.assertEqual(result.structured_content["error"]["status"], 404)
         self.assertFalse(any(service.requests for service in self.host.services.values()))
+
+    async def test_legacy_endpoint_enforces_the_same_restricted_catalogue(self):
+        for method, name in (
+            ("tools/call", CONFIRM), ("tools/call", "command.execution-lease-renewal.confirm"),
+            ("resources/read", RECEIPT),
+        ):
+            response = await self.http.post(
+                "/mcp/legacy",
+                headers={"MCP-Method": method, "MCP-Protocol-Version": "2025-06-18"},
+                json={"jsonrpc": "2.0", "id": 1, "method": method,
+                      "params": {"name": name, "arguments": COORDINATES}},
+            )
+            self.assertEqual(response.status_code, 404)
+        self.assertFalse(any(service.requests for service in self.host.services.values()))

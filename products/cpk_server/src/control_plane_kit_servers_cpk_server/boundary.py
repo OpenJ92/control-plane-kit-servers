@@ -224,9 +224,12 @@ class CpkServerMcpProcessBoundary:
         self,
         composition: CpkServerComposition,
         application: CpkServerApplicationBoundary,
+        *,
+        allowed_route_ids: frozenset[str] | None = None,
     ) -> None:
         self.composition = composition
         self.application = application
+        self.allowed_route_ids = allowed_route_ids
 
     def handle(
         self,
@@ -301,7 +304,7 @@ class CpkServerMcpProcessBoundary:
         )
         if method_header != message.get("method"):
             return _error(400, "MCP method header does not match message")
-        return _decode_mcp_message(self.composition, message, principal)
+        return _decode_mcp_message(self.composition, message, principal, self.allowed_route_ids)
 
 
 def _http_response(
@@ -576,6 +579,7 @@ def _decode_mcp_message(
     composition: CpkServerComposition,
     message: Mapping[str, object],
     principal: AuthenticatedPrincipal,
+    allowed_route_ids: frozenset[str] | None,
 ) -> CpkServerServiceRequest | CpkServerBoundaryResponse:
     if not isinstance(message, Mapping):
         return _error(400, "MCP message must be an object")
@@ -591,7 +595,8 @@ def _decode_mcp_message(
     if not isinstance(name, str):
         return _error(400, "MCP operation name must be text")
     route = _mcp_route(composition, method, name)
-    if route is None or route.route_id in HTTP_ONLY_COMMAND_ROUTE_IDS:
+    if (route is None or route.route_id in HTTP_ONLY_COMMAND_ROUTE_IDS
+            or (allowed_route_ids is not None and route.route_id not in allowed_route_ids)):
         return _error(404, "unknown MCP operation")
     arguments = params.get("arguments", {})
     if not isinstance(arguments, Mapping):
