@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 import json
 import re
+from threading import get_ident
 
 import httpx
 
@@ -38,18 +39,59 @@ class RecordedDockerRuntime:
         self.runtime = runtime
         self.resources = resources
         self.completed = []
+        self.trace_family_replacement = False
 
     def execute(self, request):
-        if self.resources is not None:
-            self.resources.starting(request)
-        result = self.runtime.execute(request)
-        return self._record(request, result)
+        return self._forward(self.runtime.execute, request)
 
     def execute_with_authority(self, request, authority):
+        return self._forward(self.runtime.execute_with_authority, request, authority)
+
+    def _forward(self, delegate, request, *args):
+        if self.trace_family_replacement and type(request.operation) is ReconcileNode:
+            return self._trace_replacement(delegate, request, args)
         if self.resources is not None:
             self.resources.starting(request)
-        result = self.runtime.execute_with_authority(request, authority)
+        result = delegate(request, *args)
         return self._record(request, result)
+
+    def _trace_replacement(self, delegate, request, args):
+        observation = {"activity": request.activity_id.value, "stage": "placement",
+                       "daemon_response": False, "daemon_write_response": False}
+        hooks = self.resources.engine.api.hooks["response"]
+        thread = get_ident()
+        def observe_response(response, *unused, **options):
+            if get_ident() == thread:
+                observation["daemon_response"] = True
+                if response.request.method in {"POST", "PUT", "DELETE", "PATCH"}:
+                    observation["daemon_write_response"] = True
+
+        try:
+            self.resources.starting(request)
+            observation["stage"] = "interpreter"
+            hooks.append(observe_response)
+            try:
+                result = delegate(request, *args)
+            finally:
+                hooks.remove(observe_response)
+            observation["stage"] = "returned"
+            observation["kind"] = result.kind.value
+            attempt = result.evidence.get("configuration_attempt") or result.evidence.get("secret_attempt") or {}
+            phase = attempt.get("phase")
+            observation["phase"] = phase if phase in {
+                "preflight", "authority-preflight", "network", "configuration-staging", "secret-staging",
+                "container-preparation", "container-remove", "container-create", "container-start",
+                "installed-verification"} else "unreported"
+            code = result.failure.code if result.failure else None
+            observation["code"] = code if code in {
+                "docker.configuration-effect-uncertain", "docker.secret-effect-uncertain",
+                "docker.effect-uncertain", "docker.runtime-authority-uncertain",
+                "docker.runtime-authority-client-close-uncertain",
+                "docker.configuration-result-capacity", "docker.replacement-predecessor-conflict"
+            } else ("other" if code else None)
+            return self._record(request, result)
+        finally:
+            print(json.dumps({"docker_replacement_observation": observation}), flush=True)
 
     def _record(self, request, result):
         record = CompletedRuntimeCall(request, result)
@@ -101,6 +143,25 @@ def failed_apply_evidence(transport, workspace, result):
         if evidence["run_id"] is None or evidence["plan_id"] is None:
             return evidence
         events = public_page(transport, "read.run-events", workspace, run_id=result.run_id)
+        runtime = getattr(transport, "runtime", None)
+        if getattr(runtime, "trace_family_replacement", False) is True:
+            comparison = "unavailable"
+            calls = [r for r in runtime.completed if type(r.request.operation) is ReconcileNode
+                     and r.request.source.workspace_id == workspace and r.request.source.run_id.value == result.run_id]
+            if len(calls) == 1:
+                record = calls[0]
+                request = record.request
+                same_activity = [e for e in events if e["run_id"] == result.run_id
+                                 and e.get("activity_id") == request.activity_id.value]
+                if (len(same_activity) == 2 and same_activity[0]["event_type"] == "step_started"
+                        and same_activity[0]["event_id"] == request.effect_id == record.result.effect_id
+                        and same_activity[1]["ordinal"] > same_activity[0]["ordinal"]
+                        and same_activity[1]["event_type"] in {"step_uncertain", "step_failed"}):
+                    info = (same_activity[1].get("failure") or {}).get("details") or {}
+                    stored = (info.get("effect_outcome") or {}).get("outcome_fingerprint")
+                    if isinstance(stored, str) and re.fullmatch("[0-9a-f]{64}", stored):
+                        comparison = "same" if stored == runtime_effect_result_fingerprint(record.result) else "different"
+            evidence["replacement_outcome_comparison"] = comparison
         rows = []
         for event in events[-32:]:
             if event["run_id"] != result.run_id:

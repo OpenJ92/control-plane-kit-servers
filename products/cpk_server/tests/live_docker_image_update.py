@@ -183,6 +183,7 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
 
             async def apply(graph, name, *, pending=None, refreshes=(), declarations=(), routes=(),
                             introductions=(), prepared_observer=None):
+                runtime.trace_family_replacement = name == "family-image"
                 print(json.dumps({"docker_apply_phase": name}), flush=True)
                 source = root / (name + ".json")
                 source.write_text(json.dumps(DEFAULT_GRAPH_CODEC.encode(graph)), encoding="utf-8")
@@ -509,6 +510,7 @@ async def scenario(root, engine, sdk, placement, material, provider, database_ur
             arguments, response = transport.committed[image_replacement.request.effect_id]
             require_committed_call(image_replacement, response, arguments, family_history[1],
                 bootstrap.worker.identity.subject_id)
+            print("Family-image replacement matched its committed public outcome.", flush=True)
             retained_history.append((adopted, family_history))
 
             scope = ReceiverScope("api", "internal")
