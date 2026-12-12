@@ -27,11 +27,11 @@ from receiver_acceptance_ports import ComputeSubstitute, IngressSubstitute, Sign
 def verify_provenance():
     """Apparatus check; no behavioral claim can precede normal installed pins."""
     pins = {
-        "control-plane-kit-core": "c34eb3d2299bdc68fc961fa965aea8e633866e53",
-        "control-plane-kit-operations": "c34eb3d2299bdc68fc961fa965aea8e633866e53",
-        "control-plane-kit-server-sdk": "3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a",
-        "control-plane-kit-secrets": "41848e6e31dbe0771d26237ed99701f78ef8dae0",
-        "control-plane-kit-interpreters": "aa3e0947e520c4e840fe8c1de1f44c8f3fb760e0",
+        "control-plane-kit-core": "9e6a250649f0df1a00be0649e7384d7a69bbfaab",
+        "control-plane-kit-operations": "9e6a250649f0df1a00be0649e7384d7a69bbfaab",
+        "control-plane-kit-server-sdk": "e825ae127750ca569175cc10cea7595768decfae",
+        "control-plane-kit-secrets": "66ae71ef953524eeb6865d1147b3fcb0934f95da",
+        "control-plane-kit-interpreters": "e83649e34c69fb782c0d743d1eaf69aa96a6334a",
     }
     for name, commit in pins.items():
         direct = json.loads(importlib.metadata.distribution(name).read_text("direct_url.json"))
