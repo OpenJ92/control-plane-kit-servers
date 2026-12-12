@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN python -m pip install --no-cache-dir \
-    "control-plane-kit-server-sdk[verification] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/3719cb678a8c2c5c0b3a4f22ab6eab7dbffb734a.zip"
+    "control-plane-kit-server-sdk[verification] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/e825ae127750ca569175cc10cea7595768decfae.zip"
 
 COPY products/hello_server/src ./products/hello_server/src
 

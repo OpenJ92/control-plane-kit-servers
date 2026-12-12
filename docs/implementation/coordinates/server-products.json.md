@@ -1,9 +1,13 @@
 Source: [coordinates/server-products.json](../../../coordinates/server-products.json).
 Maintain this companion alongside its source and selected dependencies.
 
+## Workspace lease renewal (#467)
+
+The server recipes select Core and Operations `9e6a2506`, SDK `e825ae12`, Secrets `66ae71ef`, and Interpreters `e83649e3`. The MCP adapter exposes the Operations preview, confirmation, and receipt lookup. The packaged schema records the additional workspace permissions on execution receipts. Existing installations require the explicit receipt capacity upgrade before using the expanded schema.
+
 ## Run Graph inspection (#459)
 
-The current source recipes select Core and Operations `c34eb3d2`, SDK `3719cb67`, Secrets `41848e6e`, and Interpreters `aa3e0947`. The package installer checks the archive URLs across all four repositories. The public client check exercises the selected Operations reader through HTTP and MCP against disposable PostgreSQL.
+The #459 source recipes selected Core and Operations `c34eb3d2`, SDK `3719cb67`, Secrets `41848e6e`, and Interpreters `aa3e0947`. The package installer checks the archive URLs across all four repositories. The public client check exercises the selected Operations reader through HTTP and MCP against disposable PostgreSQL.
 
 ## Child 08 image upgrade (#456)
 
