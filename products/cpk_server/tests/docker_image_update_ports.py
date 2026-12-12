@@ -35,11 +35,11 @@ class CompletedRuntimeCall:
 
 class RecordedDockerRuntime:
     """Delegate once, retain the genuine request/result; no effect interpretation."""
-    def __init__(self, runtime, resources=None):
+    def __init__(self, runtime, resources=None, *, trace_replacements=False):
         self.runtime = runtime
         self.resources = resources
         self.completed = []
-        self.trace_family_replacement = False
+        self.trace_replacements = trace_replacements
 
     def execute(self, request):
         return self._forward(self.runtime.execute, request)
@@ -48,7 +48,7 @@ class RecordedDockerRuntime:
         return self._forward(self.runtime.execute_with_authority, request, authority)
 
     def _forward(self, delegate, request, *args):
-        if self.trace_family_replacement and type(request.operation) is ReconcileNode:
+        if self.trace_replacements and type(request.operation) is ReconcileNode:
             return self._trace_replacement(delegate, request, args)
         if self.resources is not None:
             self.resources.starting(request)
@@ -56,7 +56,9 @@ class RecordedDockerRuntime:
         return self._record(request, result)
 
     def _trace_replacement(self, delegate, request, args):
-        observation = {"activity": request.activity_id.value, "stage": "placement",
+        observation = {"run": request.source.run_id.value, "activity": request.activity_id.value,
+                       "node": request.operation.target.node_id,
+                       "stage": "placement",
                        "daemon_response": False, "daemon_write_response": False}
         hooks = self.resources.engine.api.hooks["response"]
         thread = get_ident()
@@ -121,6 +123,26 @@ def public_page(transport, route, workspace, **coordinates):
     raise FixtureBoundaryFailure("public history exceeded fixture bound")
 
 
+def replacement_outcome_comparison(completed, workspace, terminal, events):
+    """Compare only the Docker return belonging to this recorded step attempt."""
+    activity = terminal.get("activity_id")
+    run = terminal["run_id"]
+    prior = [e for e in events if e["run_id"] == run and e.get("activity_id") == activity
+             and e["ordinal"] < terminal["ordinal"] and e["event_type"].startswith("step_")]
+    if not prior or prior[-1]["event_type"] != "step_started":
+        return "unavailable"
+    start_id = prior[-1]["event_id"]
+    matches = [r for r in completed if type(r.request.operation) is ReconcileNode
+               and r.request.source.workspace_id == workspace and r.request.source.run_id.value == run
+               and r.request.activity_id.value == activity
+               and r.request.source.intent_event_id == r.request.effect_id == r.result.effect_id == start_id]
+    details = (terminal.get("failure") or {}).get("details") or {}
+    fingerprint = (details.get("effect_outcome") or {}).get("outcome_fingerprint")
+    if len(matches) != 1 or not isinstance(fingerprint, str) or not re.fullmatch("[0-9a-f]{64}", fingerprint):
+        return "unavailable"
+    return "same" if runtime_effect_result_fingerprint(matches[0].result) == fingerprint else "different"
+
+
 def failed_apply_evidence(transport, workspace, result):
     """Read-only bounded classifications; never replace the primary failure."""
     def token(value):
@@ -144,24 +166,6 @@ def failed_apply_evidence(transport, workspace, result):
             return evidence
         events = public_page(transport, "read.run-events", workspace, run_id=result.run_id)
         runtime = getattr(transport, "runtime", None)
-        if getattr(runtime, "trace_family_replacement", False) is True:
-            comparison = "unavailable"
-            calls = [r for r in runtime.completed if type(r.request.operation) is ReconcileNode
-                     and r.request.source.workspace_id == workspace and r.request.source.run_id.value == result.run_id]
-            if len(calls) == 1:
-                record = calls[0]
-                request = record.request
-                same_activity = [e for e in events if e["run_id"] == result.run_id
-                                 and e.get("activity_id") == request.activity_id.value]
-                if (len(same_activity) == 2 and same_activity[0]["event_type"] == "step_started"
-                        and same_activity[0]["event_id"] == request.effect_id == record.result.effect_id
-                        and same_activity[1]["ordinal"] > same_activity[0]["ordinal"]
-                        and same_activity[1]["event_type"] in {"step_uncertain", "step_failed"}):
-                    info = (same_activity[1].get("failure") or {}).get("details") or {}
-                    stored = (info.get("effect_outcome") or {}).get("outcome_fingerprint")
-                    if isinstance(stored, str) and re.fullmatch("[0-9a-f]{64}", stored):
-                        comparison = "same" if stored == runtime_effect_result_fingerprint(record.result) else "different"
-            evidence["replacement_outcome_comparison"] = comparison
         rows = []
         for event in events[-32:]:
             if event["run_id"] != result.run_id:
@@ -174,6 +178,10 @@ def failed_apply_evidence(transport, workspace, result):
                 "failure_category": domain(failure.get("category"), {item.value for item in FailureCategory}),
                 "failure_code": token(failure.get("code")),
                 "runtime_failure_code": token((failure.get("details") or {}).get("effect_outcome", {}).get("runtime_failure_code"))})
+            if (getattr(runtime, "trace_replacements", False) is True
+                    and event["event_type"] in {"step_failed", "step_uncertain"}):
+                rows[-1]["replacement_outcome_comparison"] = replacement_outcome_comparison(
+                    runtime.completed, workspace, event, events)
         evidence.update({"events": rows, "events_truncated": len(events) > 32,
             "docker_image_apply_failure": "events-observed-run-unavailable"})
         runs = public_page(transport, "read.plan-runs", workspace, plan_id=result.plan_id)
@@ -299,6 +307,10 @@ class AttachedPublicTransport:
                 arguments["path_parameters"]["workspace_id"],
                 run_id=arguments["path_parameters"]["run_id"])
             require_committed_call(record, response, arguments, events, self.worker_id)
+            if getattr(self.runtime, "trace_replacements", False) is True and type(record.request.operation) is ReconcileNode:
+                print(json.dumps({"docker_replacement_receipt": {"run": record.request.source.run_id.value,
+                    "activity": record.request.activity_id.value,
+                    "node": record.request.operation.target.node_id, "outcome_comparison": "same"}}), flush=True)
             self.committed[record.request.effect_id] = (arguments, response)
             self.placement.require_healthy()
             if (type(record.request.operation) in (StartRuntime, StartNode)

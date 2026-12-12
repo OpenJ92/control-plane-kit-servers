@@ -71,3 +71,5 @@ health response so the existing witness can correlate signed readiness with its
 replacement phase. Credentials, request bodies and response bodies are never
 recorded. The existing transport test checks these observations alongside host,
 SNI, path and forwarded-byte preservation.
+
+Each replacement in the disposable scenario reports Docker response presence, the interpreter result, and agreement with the public outcome. Failure comparisons use the exact workspace, run, activity, and start event. A missing or ambiguous match is reported as unavailable. A daemon response alone does not establish successful replacement.
