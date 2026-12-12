@@ -275,6 +275,10 @@ class StandardMcpTests(StandardMcpFixture, unittest.IsolatedAsyncioTestCase):
                                        "create_workspace_as_administrator", "grant_workspace_permissions",
                                        "revoke_workspace_permissions"}
                     owner_reads = self.app.state.http_boundary.composition.handoff.projection_parity.projections
+                    if {"read.execution-lease-renewal", "read.execution-lease-renewal-receipt"} <= {
+                        binding.http_route_id for binding in owner_reads
+                    }:
+                        expected_writes.add("confirm_execution_lease_renewal")
                     if any(binding.http_route_id == "read.ingress-authority-detail" for binding in owner_reads):
                         expected_writes.add("register_ingress_authority")
                     if any(binding.http_route_id == "read.product-detail" for binding in owner_reads):
