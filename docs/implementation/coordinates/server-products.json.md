@@ -3,7 +3,7 @@ Maintain this companion alongside its source and selected dependencies.
 
 ## Workspace lease renewal (#467)
 
-The server recipes select Core and Operations `9e6a2506`, SDK `e825ae12`, Secrets `66ae71ef`, and Interpreters `e83649e3`. The MCP adapter exposes the Operations preview, confirmation, and receipt lookup. The packaged schema records the additional workspace permissions on execution receipts. Existing installations require the explicit receipt capacity upgrade before using the expanded schema.
+The server recipes select Core and Operations `9e6a2506`, SDK `e825ae12`, Secrets `66ae71ef`, and Interpreters `34699794`. The MCP adapter exposes the Operations preview, confirmation, and receipt lookup. The packaged schema records the additional workspace permissions on execution receipts. Existing installations require the explicit receipt capacity upgrade before using the expanded schema.
 
 ## Run Graph inspection (#459)
 
