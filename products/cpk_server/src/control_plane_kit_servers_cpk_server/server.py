@@ -713,9 +713,11 @@ def create_app(
         _operations_application(config, principal_authorizer=principal_authorizer),
         credential_verifier)
     http_boundary = CpkServerHttpProcessBoundary(composition, application)
-    mcp_boundary = CpkServerMcpProcessBoundary(composition, application)
     standard_mcp = StandardMcpAdapter(composition, application, profile=config.mcp_profile,
         child_api_hostname=config.child_mcp_api_hostname)
+    restricted_routes = (frozenset(route.route_id for route in standard_mcp.routes.values())
+                         if config.mcp_profile == "grandparent-read-only-v1" else None)
+    mcp_boundary = CpkServerMcpProcessBoundary(composition, application, allowed_route_ids=restricted_routes)
     # A literal ASGI route lets the SDK own HTTP methods and the protocol. The
     # existing fallthrough retains strict unknown/slash handling outside it.
     app.router.routes.insert(0, Route("/mcp", endpoint=standard_mcp))

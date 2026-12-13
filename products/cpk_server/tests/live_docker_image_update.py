@@ -94,7 +94,7 @@ def inspect_inputs(engine, sdk):
 async def scenario(root, engine, sdk, placement, material, provider, database_url, *, reintroduction=False):
     workspace = material.workspace_id
     runtime = RecordedDockerRuntime(DockerRuntimeInterpreter(sdk,
-        authorized_secret_resolver=provider.composition.authorized_resolver), resources=placement)
+        authorized_secret_resolver=provider.composition.authorized_resolver), resources=placement, trace_replacements=True)
     metadata = ObservedMetadataReader(provider.composition.metadata_reader)
     ingress = SyntheticIngressAllocation(provider.composition.secret_custodian, workspace)
     native = SyntheticConnectorConnection(placement, ingress, material)

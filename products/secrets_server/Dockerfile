@@ -12,7 +12,7 @@ COPY products/secrets_server/entrypoint.sh /usr/local/bin/cpk-secrets-entrypoint
 COPY products/secrets_server/src/control_plane_kit_servers_secrets_server /opt/cpk-secrets-product/control_plane_kit_servers_secrets_server
 
 RUN python -m pip install --no-cache-dir \
-    "control-plane-kit-secrets @ https://github.com/OpenJ92/control-plane-kit-secrets/archive/41848e6e31dbe0771d26237ed99701f78ef8dae0.zip" \
+    "control-plane-kit-secrets @ https://github.com/OpenJ92/control-plane-kit-secrets/archive/66ae71ef953524eeb6865d1147b3fcb0934f95da.zip" \
     "uvicorn>=0.35" \
     && adduser --disabled-password --gecos "" --uid 10006 secrets \
     && chmod 0555 /usr/local/bin/cpk-secrets-entrypoint \

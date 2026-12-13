@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 import json
 import re
+from threading import get_ident
 
 import httpx
 
@@ -34,22 +35,65 @@ class CompletedRuntimeCall:
 
 class RecordedDockerRuntime:
     """Delegate once, retain the genuine request/result; no effect interpretation."""
-    def __init__(self, runtime, resources=None):
+    def __init__(self, runtime, resources=None, *, trace_replacements=False):
         self.runtime = runtime
         self.resources = resources
         self.completed = []
+        self.trace_replacements = trace_replacements
 
     def execute(self, request):
-        if self.resources is not None:
-            self.resources.starting(request)
-        result = self.runtime.execute(request)
-        return self._record(request, result)
+        return self._forward(self.runtime.execute, request)
 
     def execute_with_authority(self, request, authority):
+        return self._forward(self.runtime.execute_with_authority, request, authority)
+
+    def _forward(self, delegate, request, *args):
+        if self.trace_replacements and type(request.operation) is ReconcileNode:
+            return self._trace_replacement(delegate, request, args)
         if self.resources is not None:
             self.resources.starting(request)
-        result = self.runtime.execute_with_authority(request, authority)
+        result = delegate(request, *args)
         return self._record(request, result)
+
+    def _trace_replacement(self, delegate, request, args):
+        observation = {"run": request.source.run_id.value, "activity": request.activity_id.value,
+                       "node": request.operation.target.node_id,
+                       "stage": "placement",
+                       "daemon_response": False, "daemon_write_response": False}
+        hooks = self.resources.engine.api.hooks["response"]
+        thread = get_ident()
+        def observe_response(response, *unused, **options):
+            if get_ident() == thread:
+                observation["daemon_response"] = True
+                if response.request.method in {"POST", "PUT", "DELETE", "PATCH"}:
+                    observation["daemon_write_response"] = True
+
+        try:
+            self.resources.starting(request)
+            observation["stage"] = "interpreter"
+            hooks.append(observe_response)
+            try:
+                result = delegate(request, *args)
+            finally:
+                hooks.remove(observe_response)
+            observation["stage"] = "returned"
+            observation["kind"] = result.kind.value
+            attempt = result.evidence.get("configuration_attempt") or result.evidence.get("secret_attempt") or {}
+            phase = attempt.get("phase")
+            observation["phase"] = phase if phase in {
+                "preflight", "authority-preflight", "network", "configuration-staging", "secret-staging",
+                "container-preparation", "container-remove", "container-create", "container-start",
+                "installed-verification"} else "unreported"
+            code = result.failure.code if result.failure else None
+            observation["code"] = code if code in {
+                "docker.configuration-effect-uncertain", "docker.secret-effect-uncertain",
+                "docker.effect-uncertain", "docker.runtime-authority-uncertain",
+                "docker.runtime-authority-client-close-uncertain",
+                "docker.configuration-result-capacity", "docker.replacement-predecessor-conflict"
+            } else ("other" if code else None)
+            return self._record(request, result)
+        finally:
+            print(json.dumps({"docker_replacement_observation": observation}), flush=True)
 
     def _record(self, request, result):
         record = CompletedRuntimeCall(request, result)
@@ -79,6 +123,26 @@ def public_page(transport, route, workspace, **coordinates):
     raise FixtureBoundaryFailure("public history exceeded fixture bound")
 
 
+def replacement_outcome_comparison(completed, workspace, terminal, events):
+    """Compare only the Docker return belonging to this recorded step attempt."""
+    activity = terminal.get("activity_id")
+    run = terminal["run_id"]
+    prior = [e for e in events if e["run_id"] == run and e.get("activity_id") == activity
+             and e["ordinal"] < terminal["ordinal"] and e["event_type"].startswith("step_")]
+    if not prior or prior[-1]["event_type"] != "step_started":
+        return "unavailable"
+    start_id = prior[-1]["event_id"]
+    matches = [r for r in completed if type(r.request.operation) is ReconcileNode
+               and r.request.source.workspace_id == workspace and r.request.source.run_id.value == run
+               and r.request.activity_id.value == activity
+               and r.request.source.intent_event_id == r.request.effect_id == r.result.effect_id == start_id]
+    details = (terminal.get("failure") or {}).get("details") or {}
+    fingerprint = (details.get("effect_outcome") or {}).get("outcome_fingerprint")
+    if len(matches) != 1 or not isinstance(fingerprint, str) or not re.fullmatch("[0-9a-f]{64}", fingerprint):
+        return "unavailable"
+    return "same" if runtime_effect_result_fingerprint(matches[0].result) == fingerprint else "different"
+
+
 def failed_apply_evidence(transport, workspace, result):
     """Read-only bounded classifications; never replace the primary failure."""
     def token(value):
@@ -101,6 +165,7 @@ def failed_apply_evidence(transport, workspace, result):
         if evidence["run_id"] is None or evidence["plan_id"] is None:
             return evidence
         events = public_page(transport, "read.run-events", workspace, run_id=result.run_id)
+        runtime = getattr(transport, "runtime", None)
         rows = []
         for event in events[-32:]:
             if event["run_id"] != result.run_id:
@@ -113,6 +178,10 @@ def failed_apply_evidence(transport, workspace, result):
                 "failure_category": domain(failure.get("category"), {item.value for item in FailureCategory}),
                 "failure_code": token(failure.get("code")),
                 "runtime_failure_code": token((failure.get("details") or {}).get("effect_outcome", {}).get("runtime_failure_code"))})
+            if (getattr(runtime, "trace_replacements", False) is True
+                    and event["event_type"] in {"step_failed", "step_uncertain"}):
+                rows[-1]["replacement_outcome_comparison"] = replacement_outcome_comparison(
+                    runtime.completed, workspace, event, events)
         evidence.update({"events": rows, "events_truncated": len(events) > 32,
             "docker_image_apply_failure": "events-observed-run-unavailable"})
         runs = public_page(transport, "read.plan-runs", workspace, plan_id=result.plan_id)
@@ -238,6 +307,10 @@ class AttachedPublicTransport:
                 arguments["path_parameters"]["workspace_id"],
                 run_id=arguments["path_parameters"]["run_id"])
             require_committed_call(record, response, arguments, events, self.worker_id)
+            if getattr(self.runtime, "trace_replacements", False) is True and type(record.request.operation) is ReconcileNode:
+                print(json.dumps({"docker_replacement_receipt": {"run": record.request.source.run_id.value,
+                    "activity": record.request.activity_id.value,
+                    "node": record.request.operation.target.node_id, "outcome_comparison": "same"}}), flush=True)
             self.committed[record.request.effect_id] = (arguments, response)
             self.placement.require_healthy()
             if (type(record.request.operation) in (StartRuntime, StartNode)

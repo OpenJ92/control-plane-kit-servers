@@ -12,7 +12,7 @@ import httpx
 import control_plane_kit_core as core
 from control_plane_kit_core.planning import StartRuntime, StartNode, RuntimeTarget, ActivityId, ReconcileNode, NodeTarget
 from control_plane_kit_core.runtime_effects import (
-    RuntimeEffectResult, RuntimeEffectRequest, RuntimeEffectSource, RuntimeEffectKind, RuntimeProductMaterial,
+    RuntimeEffectResult, RuntimeEffectFailure, RuntimeEffectRequest, RuntimeEffectSource, RuntimeEffectKind, RuntimeProductMaterial,
 )
 from control_plane_kit_core.operations.run_identity import RunId
 from control_plane_kit_core.operations.recovery import (
@@ -50,7 +50,7 @@ from image_identity_test_material import qualified_images
 from docker_image_update_selection import consumer_graph, application_content_graph
 from docker_image_update_placement import OwnedControllerPlacement, SyntheticConnectorConnection, PREFIX
 from docker_image_update_ports import (
-    AttachedPublicTransport, CompletedRuntimeCall, FixtureBoundaryFailure,
+    AttachedPublicTransport, CompletedRuntimeCall, FixtureBoundaryFailure, replacement_outcome_comparison,
     InstalledGatewaySocketTransport, RecordedDockerRuntime, SyntheticIngressAddressResolver,
     require_committed_call, require_replacement_receipt, failed_apply_evidence, emit_failed_apply_evidence,
 )
@@ -112,6 +112,26 @@ def secret_file_request():
 
 
 class DockerImageBoundaryTests(unittest.TestCase):
+    def test_failed_replacement_compares_only_the_recorded_attempt(self):
+        first = replacement_record()
+        second_request = replace(first.request, activity_id=ActivityId("second-activity"), effect_id="effect-b",
+            source=replace(first.request.source, intent_event_id="effect-b"))
+        second = CompletedRuntimeCall(second_request, RuntimeEffectResult.uncertain("effect-b",
+            RuntimeEffectFailure("docker.configuration-effect-uncertain", "Verification was inconclusive.")))
+        starts = [{"run_id": "run-a", "ordinal": index, "activity_id": record.request.activity_id.value,
+            "event_type": "step_started", "event_id": record.request.effect_id}
+            for index, record in enumerate((first, second), start=1)]
+        outcome = {"outcome_fingerprint": runtime_effect_result_fingerprint(second.result)}
+        terminal = dict(starts[1], ordinal=3, event_id="terminal-b", event_type="step_uncertain",
+            failure={"details": {"effect_outcome": outcome}})
+        def compare(records):
+            return replacement_outcome_comparison(records, "workspace-a", terminal, [*starts, terminal])
+        self.assertEqual(compare([first, second]), "same")
+        self.assertEqual(compare([first]), "unavailable")
+        self.assertEqual(compare([second, second]), "unavailable")
+        outcome["outcome_fingerprint"] = runtime_effect_result_fingerprint(first.result)
+        self.assertEqual(compare([first, second]), "different")
+
     def test_consumer_fixture_declares_initial_use_and_separates_image_and_content(self):
         material = DockerImageMaterial("workspace-a")
         introduced = material.a

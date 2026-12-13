@@ -64,6 +64,12 @@ _READS = {
     "read.approval-detail": "Inspect an existing approval request; reading never approves or executes the plan.",
     "read.plan-runs": "Read runs associated with a plan.",
     "read.run-events": "Read durable events for one run.",
+    "read.execution-lease-renewal": (
+        "Inspect the expired worker lease on an exact workspace run. Review the completed activity, "
+        "ready activities and proposal fingerprint or the refusal reason. Requires workspace read access."),
+    "read.execution-lease-renewal-receipt": (
+        "Read the renewal decision by workspace, run and action ID with a fresh client. "
+        "The receipt records the earlier worker generation change and grants no execution access."),
     "read.run-graph": (
         "Inspect an approved run by workspace_id and run_id with workspace read access. Supply activity_id "
         "to focus on one activity. Read its schedule state, unmet prerequisites, waiting dependents, "
@@ -89,6 +95,10 @@ _GRANDPARENT_READS = frozenset(("read.workspace", "read.desired-graph",
     "read.desired-topology-draft-revision", "read.desired-topology-draft-revision-attempts"))
 
 _STANDARD_COMMANDS = {
+    "command.execution-lease-renewal.confirm": (
+        "With recovery:renew-claim in this workspace, confirm the exact preview fingerprint and retain the "
+        "action ID. This renews the same worker for 600 seconds. Execution requires a separate worker call. "
+        "If the reply was lost, reuse the original fingerprint and idempotency key to recover the receipt."),
     "command.workspace-administration.create": (
         "As configured installation administrator, enroll one named workspace using a caller-owned key. "
         "Creation grants no workspace permissions. Retain the returned workspace ID and creation receipt. "
@@ -245,6 +255,19 @@ def _input_schema(route, *, supports_recipe=True):
     if route.route_id == "read.product-topology-preview":
         return _closed_schema({"workspace_id": {"type": "string"},
             "recipe": {"oneOf": [_product_recipe_schema(), _ingress_extension_schema()]}})
+    if route.route_id in {
+        "read.execution-lease-renewal", "read.execution-lease-renewal-receipt",
+        "command.execution-lease-renewal.confirm",
+    }:
+        identity = {"type": "string", "minLength": 1, "maxLength": 200}
+        fields = {"workspace_id": {**identity, "maxLength": 512}, "run_id": identity}
+        if route.route_id == "read.execution-lease-renewal-receipt":
+            fields["action_id"] = {**identity, "maxLength": 512}
+        elif route.route_id == "command.execution-lease-renewal.confirm":
+            fields["proposal_fingerprint"] = {
+                "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"}
+            fields["idempotency_key"] = identity
+        return _closed_schema(fields)
     if route.route_id == "command.deployment.admit":
         text = {"type": "string", "minLength": 1}
         schema = _closed_schema({field: text for field in
@@ -407,6 +430,7 @@ class StandardMcpAdapter:
                     "command.desired-topology-draft.revise": "read.desired-topology-draft-revision",
                     "command.operation-session.start": "read.desired-topology-draft-revision",
                     "command.deployment.admit": "read.approval-detail",
+                    "command.execution-lease-renewal.confirm": "read.execution-lease-renewal",
                     "command.workspace-administration.create": "read.workspace-permissions",
                     "command.workspace-permission.grant": "read.workspace-permission-history",
                     "command.workspace-permission.revoke": "read.workspace-permission-history",
@@ -414,6 +438,8 @@ class StandardMcpAdapter:
                     "command.ingress-authority.register": "read.ingress-authority-detail",
                 }.get(route_id, "read.product-topology-preview")
                 if prerequisite not in reads or route_id not in bindings or route_id in HTTP_ONLY_COMMAND_ROUTE_IDS:
+                    continue
+                if route_id == "command.execution-lease-renewal.confirm" and "read.execution-lease-renewal-receipt" not in reads:
                     continue
                 binding = bindings[route_id]
                 if supports_recipe and route_id == "command.desired-topology-draft.create":
@@ -439,6 +465,11 @@ class StandardMcpAdapter:
             if profile == "standard" else
             "This profile exposes only four saved-state reads. Product discovery and topology writes are unavailable here. "
         )
+        if "confirm_execution_lease_renewal" in self.tools:
+            discovery_guidance += (
+                "For an expired claim between activities, use preview_execution_lease_renewal on the run. "
+                "An authorized operator can confirm_execution_lease_renewal for that exact checkpoint, then "
+                "read its action ID with get_execution_lease_renewal_receipt. ")
         if "get_run_graph" in self.tools:
             discovery_guidance += (
                 "With a workspace and run ID, use get_run_graph for the recorded schedule and calls. "
