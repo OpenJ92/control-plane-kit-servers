@@ -3,7 +3,7 @@
   "upstreams": {
     "control_plane_kit_core_commit": "9e6a250649f0df1a00be0649e7384d7a69bbfaab",
     "control_plane_kit_operations_commit": "9e6a250649f0df1a00be0649e7384d7a69bbfaab",
-    "control_plane_kit_interpreters_commit": "34699794f1c86bdcc1d79449e38782263ff1a02c",
+    "control_plane_kit_interpreters_commit": "aedf66b860ac028bd4de3e5c31da02573519df62",
     "control_plane_kit_server_sdk_commit": "e825ae127750ca569175cc10cea7595768decfae",
     "control_plane_kit_secrets_commit": "66ae71ef953524eeb6865d1147b3fcb0934f95da"
   },

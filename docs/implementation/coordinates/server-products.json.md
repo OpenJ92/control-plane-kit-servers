@@ -3,7 +3,7 @@ Maintain this companion alongside its source and selected dependencies.
 
 ## Workspace lease renewal (#467)
 
-The server recipes select Core and Operations `9e6a2506`, SDK `e825ae12`, Secrets `66ae71ef`, and Interpreters `34699794`. The MCP adapter exposes the Operations preview, confirmation, and receipt lookup. The packaged schema records the additional workspace permissions on execution receipts. Existing installations require the explicit receipt capacity upgrade before using the expanded schema.
+The server recipes select Core and Operations `9e6a2506`, SDK `e825ae12`, Secrets `66ae71ef`, and Interpreters `aedf66b8`. The MCP adapter exposes the Operations preview, confirmation, and receipt lookup. The packaged schema records the additional workspace permissions on execution receipts. Existing installations require the explicit receipt capacity upgrade before using the expanded schema.
 
 ## Run Graph inspection (#459)
 
@@ -346,3 +346,5 @@ neither repairs live state nor authorizes their execution or publication.
 The #408 selection moves the shipping Operations package to `9b93ac2a` for
 preview-backed draft revision. The authoring test manifest selects that same
 Operations commit. Published product digests have their own release history.
+
+The selected Docker interpreter creates an ordinary replacement on its declared network. This pin takes effect when the CPK service that executes the workspace’s activities runs the newly built image. Previously failed runs retain their history.
