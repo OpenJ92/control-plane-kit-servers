@@ -2,6 +2,7 @@
 import unittest
 
 from test_standard_mcp import StandardMcpFixture
+from tests.current_health_observation_fixture import CurrentHealthObservationFixture, prepare_current_health_graph
 
 
 REQUEST = "request_current_health_observation"
@@ -93,7 +94,10 @@ class CurrentRelayBindingTests(unittest.IsolatedAsyncioTestCase):
         invocations.admit.assert_not_called()
 
 
-class CurrentObservationPostgresClientTests(StandardMcpFixture, unittest.IsolatedAsyncioTestCase):
+class CurrentObservationPostgresClientTests(StandardMcpFixture, CurrentHealthObservationFixture, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.initialize_workspace()
+
     async def test_one_signed_gateway_read_is_recoverable_from_a_fresh_client(self):
         from contextlib import asynccontextmanager
         import time
@@ -114,16 +118,10 @@ class CurrentObservationPostgresClientTests(StandardMcpFixture, unittest.Isolate
             OperationsApplicationFactory, OperationsEffectPorts, OperationsIdFactories, WorkspaceAuthorityConfiguration)
         from receiver_acceptance_material import AuthoredMaterial
         from receiver_acceptance_ports import InstalledTransport, KeyMaterialSubstitute, PublicAddressSubstitute
-        from tests.current_health_observation_fixture import CurrentHealthObservationFixture, prepare_current_health_graph
 
         material = AuthoredMaterial()
         operator = self.host.verifier.authenticate(b"valid-token").identity
-        class Fixture(CurrentHealthObservationFixture, unittest.TestCase):
-            pass
-        fixture = Fixture()
-        self.addCleanup(fixture.doCleanups)
-        fixture.initialize_workspace()
-        prepare_current_health_graph(fixture, graph=material.a, documents=material.documents,
+        prepare_current_health_graph(self, graph=material.a, documents=material.documents,
             public_keys=material.public, decoders=material.decoders, identity=operator)
         workload = FastAPI()
         install_cpk_wrapper(workload, configuration=material.configurations["api"],
@@ -145,9 +143,8 @@ class CurrentObservationPostgresClientTests(StandardMcpFixture, unittest.Isolate
             ids = OperationsIdFactories(*(lambda: uuid4().hex for _ in range(5)))
             ports = OperationsEffectPorts(None, None, None, material.decoders, self.fail,
                 disabled_runtime_adapter=self.fail, current_health_dispatcher=sender)
-            factory = OperationsApplicationFactory(fixture.unit_of_work, ports, ids,
-                workspace_authority=WorkspaceAuthorityConfiguration(fixture.administration_policy,
-                                                                    fixture.capability_policy))
+            factory = OperationsApplicationFactory(self.unit_of_work, ports, ids,
+                workspace_authority=WorkspaceAuthorityConfiguration(self.administration_policy, self.capability_policy))
             with patch.object(self.host.server, "_operations_application", return_value=factory()):
                 app = self.host.server.create_app(self.host.config, self.host.verifier, control=self.host.authority.config)
             async with app.router.lifespan_context(app), httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
