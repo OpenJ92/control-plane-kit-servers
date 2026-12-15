@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 
 from control_plane_kit_core.node_control import NodeControlGraphReference, NodeControlGraphReferenceRole
-from control_plane_kit_core.planning import PlanGraphSide
 from control_plane_kit_core.runtime_management import GatewayTransitProtocol
 from control_plane_kit_interpreters.invocations import control_errors, invoke_async
 from control_plane_kit_interpreters.probes.health_signing import (
@@ -12,7 +11,7 @@ from control_plane_kit_interpreters.probes.health_transport import (
     GatewayHealthTransportCode, SelectedManagementGateway, SignedGatewayHealthClient,
 )
 from control_plane_kit_operations.current_health_observations import CurrentHealthObservationTransportError
-from control_plane_kit_operations.health_receiver_trust import HealthReceiverSelection
+from control_plane_kit_operations.health_receiver_trust import CurrentReceiverSource, HealthReceiverSelection
 from control_plane_kit_servers_cpk_local_gateway.health_relay_configuration import (
     ARTIFACT_ID as TARGETS_ARTIFACT_ID, CONFIGURATION_PATH as TARGETS_PATH,
 )
@@ -36,7 +35,7 @@ def _destination(proposal):
     if len(artifacts) != 1:
         raise ValueError("gateway targets are unavailable")
     selection = HealthReceiverSelection(proposal.request.target.workspace_id.value, pin.authored_graph_id,
-        pin.realized_projection_id, PlanGraphSide.BASE_GRAPH, node.node_id, node.runtime_id,
+        pin.realized_projection_id, CurrentReceiverSource.CURRENT, node.node_id, node.runtime_id,
         proposal.gateway_transit_provider_socket_name, product.reference, product.descriptor_document, artifacts[0])
     binding = select_gateway_health_route_binding(targets=selection, configured=proposal.configured,
         gateway_configured=proposal.gateway_configured)
