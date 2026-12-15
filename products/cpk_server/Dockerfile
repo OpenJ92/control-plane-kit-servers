@@ -9,12 +9,12 @@ ENV PIP_DEFAULT_TIMEOUT=120 \
 WORKDIR /app
 
 RUN python -m pip install --no-cache-dir \
-    "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/e825ae127750ca569175cc10cea7595768decfae.zip" \
+    "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/8c4b2e946b763812cf373a7e074174757429c69d.zip" \
     "uvicorn>=0.30" \
     "mcp==2.3.0" \
-    "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/9e6a250649f0df1a00be0649e7384d7a69bbfaab.zip#subdirectory=control-plane-kit-core" \
-    "control-plane-kit-operations @ https://github.com/OpenJ92/control-plane-kit/archive/9e6a250649f0df1a00be0649e7384d7a69bbfaab.zip#subdirectory=control-plane-kit-operations" \
-    "control-plane-kit-interpreters[cloudflare,docker,gateway,public-dns] @ https://github.com/OpenJ92/control-plane-kit-interpreters/archive/706a0c47698e649599d7c059f00a62804fb81b40.zip"
+    "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/89d3f33bb83c5b0c91c53cfb2f92e1061757cb05.zip#subdirectory=control-plane-kit-core" \
+    "control-plane-kit-operations @ https://github.com/OpenJ92/control-plane-kit/archive/89d3f33bb83c5b0c91c53cfb2f92e1061757cb05.zip#subdirectory=control-plane-kit-operations" \
+    "control-plane-kit-interpreters[cloudflare,docker,gateway,public-dns] @ https://github.com/OpenJ92/control-plane-kit-interpreters/archive/74bd28d3f604bbea9d8cb8e408d347fef41780a6.zip"
 
 COPY products/cpk_server/src ./products/cpk_server/src
 COPY products/cpk_local_gateway/src ./products/cpk_local_gateway/src

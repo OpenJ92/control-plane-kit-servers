@@ -1,9 +1,17 @@
 Source: [coordinates/server-products.json](../../../coordinates/server-products.json).
 Maintain this companion alongside its source and selected dependencies.
 
+## Standalone Current health observation (Core #2084)
+
+The recipes select Core and Operations `89d3f33b`, SDK `8c4b2e94`, Secrets
+`1ef39a97` and Interpreters `74bd28d3`. The CPK server image uses the
+[observation dispatcher](../products/cpk_server/src/control_plane_kit_servers_cpk_server/current_health_observation.py.md).
+An existing installation needs the explicit Operations observation-table
+upgrade. The published product digests record their original builds.
+
 ## Workspace lease renewal (#467)
 
-The server recipes select Core and Operations `9e6a2506`, SDK `e825ae12`, Secrets `66ae71ef`, and Interpreters `aedf66b8`. The MCP adapter exposes the Operations preview, confirmation, and receipt lookup. The packaged schema records the additional workspace permissions on execution receipts. Existing installations require the explicit receipt capacity upgrade before using the expanded schema.
+The previous server recipes selected Core and Operations `9e6a2506`, SDK `e825ae12`, Secrets `66ae71ef`, and Interpreters `aedf66b8`. The MCP adapter exposes the Operations preview, confirmation, and receipt lookup. The packaged schema records the additional workspace permissions on execution receipts. Existing installations require the explicit receipt capacity upgrade before using the expanded schema.
 
 ## Run Graph inspection (#459)
 

@@ -196,8 +196,8 @@ def image_contents():
                              capture_output=True, timeout=3)
     require(version.returncode == 0 and b"2026.6.1" in version.stdout, "native_version")
     for name, commit in (
-        ("control-plane-kit-core", "9e6a250649f0df1a00be0649e7384d7a69bbfaab"),
-        ("control-plane-kit-server-sdk", "e825ae127750ca569175cc10cea7595768decfae"),
+        ("control-plane-kit-core", "89d3f33bb83c5b0c91c53cfb2f92e1061757cb05"),
+        ("control-plane-kit-server-sdk", "8c4b2e946b763812cf373a7e074174757429c69d"),
     ):
         direct = json.loads(metadata.distribution(name).read_text("direct_url.json"))
         require(commit in direct["url"], "installed_source_coordinate")

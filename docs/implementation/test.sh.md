@@ -1,6 +1,12 @@
 Source: [test.sh](../../test.sh).
 Maintain with the normal Docker-backed owning gate and prerequisite effects.
 
+The focused `--current-mcp-postgres-tests` source mode accepts a second
+checkout and full commit for Interpreters alongside the Core repository and
+commit. It exports the selected sources for cross-package qualification. The
+packaged mode takes only the Core checkout and loads its matching test fixtures
+with the implementations installed in the image.
+
 The default gate captures the Docker daemon ID and all containers, networks and
 volumes with the Servers project label before its first Docker workload. Each
 CPK image smoke compares against that same private baseline. The gate compares
