@@ -315,7 +315,7 @@ def _http_response(
         return response
     if route.service_role is ControlPlaneServiceRole.AUTHORIZATION or route.route_id in {
         "read.run-graph", "read.execution-lease-renewal", "command.execution-lease-renewal.confirm",
-        "read.execution-lease-renewal-receipt",
+        "read.execution-lease-renewal-receipt", "command.current-health.observe", "read.current-health-observation",
     }:
         if _json_frame_error(response, route.response_schema.max_bytes) is not None:
             # A command may already have committed. This says nothing about
@@ -406,7 +406,7 @@ def _decode_http_payload(
     try:
         decoded = (_strict_json_object(body.decode("utf-8"))
             if (route.service_role is ControlPlaneServiceRole.AUTHORIZATION
-                or route.route_id == "command.execution-lease-renewal.confirm")
+                or route.route_id in {"command.execution-lease-renewal.confirm", "command.current-health.observe"})
             else json.loads(body.decode("utf-8")))
     except (UnicodeDecodeError, ValueError, RecursionError):
         return _error(400, "invalid JSON request body")
@@ -426,6 +426,7 @@ def _decode_http_read_query(
 
     administration_fields = {
         "read.run-graph": {"activity_id"},
+        "read.current-health-observation": set(),
         "read.execution-lease-renewal": set(),
         "read.execution-lease-renewal-receipt": set(),
         "read.workspace-permissions": {"limit", "after"},

@@ -10,6 +10,7 @@ cd "$ROOT"
 PG_TEST_CASE=
 PG_TEST_PATH=
 CURRENT_SOURCE=
+CURRENT_INTERPRETERS=
 COHORT=default
 COHORT_IMAGE_ID=
 if [ "${1:-}" = --cohort ]; then
@@ -27,10 +28,15 @@ case "${1:-}" in
   --current-mcp-postgres-tests)
     case "$#" in
       2) ;;
-      3)
+      3|5)
         CURRENT_SOURCE=$3
         [ "${#CURRENT_SOURCE}" = 40 ] || exit 2
         [ "$(git -C "$2" rev-parse --verify "$CURRENT_SOURCE^{commit}")" = "$CURRENT_SOURCE" ] || exit 2
+        if [ "$#" = 5 ]; then
+          CURRENT_INTERPRETERS=$5
+          [ "${#CURRENT_INTERPRETERS}" = 40 ] || exit 2
+          [ "$(git -C "$4" rev-parse --verify "$CURRENT_INTERPRETERS^{commit}")" = "$CURRENT_INTERPRETERS" ] || exit 2
+        fi
         POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
         ;;
       *) exit 2 ;;
@@ -390,6 +396,14 @@ if [ "${1:-}" = --current-mcp-postgres-tests ]; then
     ops=/qualified/owners/control-plane-kit-operations
     PG_TEST_ROOT=$pkg/current_postgres_tests
     PG_TEST_PATH=/qualified/owners/control-plane-kit-core/src:$ops/src:$ops:$ops/tests:/qualified/servers/src:$pkg/src:$pkg/tests
+    if [ -n "$CURRENT_INTERPRETERS" ]; then
+      mkdir "$fixture_export/interpreters"
+      git -C "$4" archive --output="$fixture_export/interpreters.tar" "$CURRENT_INTERPRETERS" src
+      tar -xf "$fixture_export/interpreters.tar" -C "$fixture_export/interpreters"
+      rm "$fixture_export/interpreters.tar"
+      PG_TEST_PATH="$PG_TEST_PATH:/qualified/interpreters/src"
+      echo "MCP PostgreSQL qualification interpreters=$CURRENT_INTERPRETERS"
+    fi
     echo "MCP PostgreSQL source qualification servers=$server_revision owners=$CURRENT_SOURCE image=$PG_TEST_IMAGE"
     run_mcp_authoring_postgres --mount "type=bind,source=$fixture_export,target=/qualified,readonly"
     exit 0

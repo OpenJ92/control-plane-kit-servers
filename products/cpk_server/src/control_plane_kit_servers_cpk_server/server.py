@@ -1067,6 +1067,7 @@ def _operations_effect_ports(config, provider, *, unit_of_work_factory=None):
         ingress = {kind: IngressProviderRegistration(adapter, "cpk.ingress-invocations.v1")
             for kind, adapter in ingress.items()}
     health = None
+    current_health_dispatcher = None
     decoders = HealthReceiverDecoders(())
     bootstrap = config.managed_health
     process = getattr(config, "managed_health_process", None)
@@ -1113,6 +1114,8 @@ def _operations_effect_ports(config, provider, *, unit_of_work_factory=None):
         decoders = health.decoders
         if dynamic:
             from control_plane_kit_operations.coordinator import ManagedHealthAdapterRegistration
+            from .current_health_observation import CurrentHealthObservationDispatcher
+            current_health_dispatcher = CurrentHealthObservationDispatcher(health.reader.signer, health.reader.client)
             health = ManagedHealthAdapterRegistration(health, "cpk.semantic-invocations.v1")
     observer = _runtime_observer(config, secret_provider=provider)
     if dynamic and config.runtime_dispatcher.enabled:
@@ -1124,7 +1127,8 @@ def _operations_effect_ports(config, provider, *, unit_of_work_factory=None):
         observer, _UnsupportedExecutionAdapter(),
         secret_metadata_reader=provider.metadata_reader,
         delegation_key_generator=provider.delegation_key_generator,
-        secret_custodian=provider.secret_custodian)
+        secret_custodian=provider.secret_custodian,
+        current_health_dispatcher=current_health_dispatcher)
 
 
 def _gateway_probe_service(

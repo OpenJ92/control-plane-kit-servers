@@ -51,3 +51,43 @@ class RestrictedCurrentObservationTests(StandardMcpFixture, unittest.IsolatedAsy
             self.assertTrue({REQUEST, RECEIPT}.isdisjoint(tool.name for tool in (await client.list_tools()).tools))
             self.assertTrue((await client.call_tool(REQUEST, INPUT)).is_error)
         self.assertFalse(any(service.requests for service in self.host.services.values()))
+
+
+class CurrentRelayBindingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_same_declaration_on_another_configured_receiver_cannot_redirect_a_signed_read(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import control_plane_kit_core as core
+        from control_plane_kit_operations.current_health_observations import CurrentHealthObservationTransportError
+        from control_plane_kit_operations.products import InlineDescriptorSource, RegisteredProduct
+        from control_plane_kit_servers_cpk_server.current_health_observation import CurrentHealthObservationDispatcher
+        from receiver_acceptance_material import AuthoredMaterial
+
+        material = AuthoredMaterial()
+        receiver, other, gateway = (material.configurations[name] for name in ("api", "api-y", "gateway"))
+        self.assertNotEqual(receiver.target, other.target)
+        self.assertEqual(receiver.declaration, other.declaration)
+        graph = material.b  # Both receivers have valid, routable bindings in this single graph.
+        gateway_product = material.documents["gateway"]
+        grant_key = Mock()
+        grant_key.issuer = "cpk-server"
+        grant_key.gateway_target = gateway.target
+        proposal = SimpleNamespace(
+            observation_id="one-observation", actor_subject="reader",
+            request=core.ReceiverHealthReadRequest(receiver.target, core.NodeControlAuthorityContext("current", "a"),
+                core.NodeHealthReadKind.READINESS, receiver.declaration.identity(), "one-observation"),
+            configured=other, gateway_configured=gateway, gateway_node=graph.nodes["gateway"],
+            gateway_product=RegisteredProduct("gateway-product", "workspace-a",
+                core.ProductReference.from_document(gateway_product), gateway_product,
+                InlineDescriptorSource(), "operator", "2026-12-14T00:00:00Z"),
+            gateway_transit_provider_socket_name="control", ingress=graph.public_ingresses[0],
+            transit_grant=grant_key, workload_grant=grant_key,
+            transit_authority=Mock(), workload_authority=Mock())
+        signer, client, invocations = Mock(), Mock(), Mock(control_error=RuntimeError)
+        dispatcher = CurrentHealthObservationDispatcher(signer, client)
+        with self.assertRaises(CurrentHealthObservationTransportError) as caught:
+            await dispatcher.dispatch(proposal, invocations=invocations)
+        self.assertEqual(caught.exception.reason, "gateway-unavailable")
+        signer.sign_observation.assert_not_called()
+        client.dispatch.assert_not_called()
+        invocations.admit.assert_not_called()

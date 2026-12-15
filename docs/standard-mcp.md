@@ -27,6 +27,21 @@ carry different evidence. An empty invocation list alone cannot establish that
 a call never reached a provider. A fresh read has its own observation time.
 Permission to inspect a run grants no permission to retry it.
 
+## Observe a receiver in Current
+
+Use `request_current_health_observation` with the workspace, `node_id`,
+`provider_socket_name`, `health_kind` (`liveness` or `readiness`), and a new
+caller-owned `idempotency_key`. CPK selects the receiver and management gateway
+on the workspace’s Current revision. The caller needs scoped node-control,
+signing, and secret-provider permissions and a matching runtime management
+assignment. Each admitted request permits one signed gateway check.
+
+Keep the observation ID. A fresh client can call `get_current_health_observation`
+with the same workspace and observation ID to read the stored result. If the
+first response was lost, repeat the exact request with its original key to
+recover its receipt. An uncertain result means CPK lacks a conclusive verdict.
+Request a new sample explicitly to obtain new evidence.
+
 ## Renew an expired claim between activities
 
 On a standard server that advertises `preview_execution_lease_renewal`, supply
