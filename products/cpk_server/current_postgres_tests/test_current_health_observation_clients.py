@@ -28,6 +28,9 @@ class CurrentObservationTransportTests(StandardMcpFixture, unittest.IsolatedAsyn
             self.assertTrue(read.annotations.read_only_hint)
             self.assertEqual(set(command.input_schema["required"]), set(INPUT))
             self.assertEqual(set(read.input_schema["required"]), {"workspace_id", "observation_id"})
+            for field in ("node_id", "provider_socket_name", "idempotency_key"):
+                self.assertEqual(command.input_schema["properties"][field]["maxLength"], 200)
+            self.assertEqual(read.input_schema["properties"]["observation_id"]["maxLength"], 200)
             self.assertIn("node-control:execute", command.description)
             for fields in ({"url": "https://example.invalid"}, {"run_id": "stale-run"},
                            {"health_kind": "custom"}, {"idempotency_key": ""}):

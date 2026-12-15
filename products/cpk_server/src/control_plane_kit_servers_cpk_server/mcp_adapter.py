@@ -265,14 +265,14 @@ def _input_schema(route, *, supports_recipe=True):
         return _closed_schema({"workspace_id": {"type": "string"},
             "recipe": {"oneOf": [_product_recipe_schema(), _ingress_extension_schema()]}})
     if route.route_id in {"command.current-health.observe", "read.current-health-observation"}:
-        reference = {"type": "string", "minLength": 1, "maxLength": 512}
-        fields = {"workspace_id": reference}
+        reference = {"type": "string", "minLength": 1, "maxLength": 200}
+        fields = {"workspace_id": {**reference, "maxLength": 512}}
         if route.route_id == "read.current-health-observation":
             fields["observation_id"] = reference
         else:
             fields.update(node_id=reference, provider_socket_name=reference,
                 health_kind={"enum": ["liveness", "readiness"]},
-                idempotency_key={**reference, "maxLength": 200})
+                idempotency_key=reference)
         return _closed_schema(fields)
     if route.route_id in {
         "read.execution-lease-renewal", "read.execution-lease-renewal-receipt",
