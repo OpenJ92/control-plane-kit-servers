@@ -14,7 +14,7 @@ RUN python -m pip install --no-cache-dir \
     "mcp==2.3.0" \
     "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/9e6a250649f0df1a00be0649e7384d7a69bbfaab.zip#subdirectory=control-plane-kit-core" \
     "control-plane-kit-operations @ https://github.com/OpenJ92/control-plane-kit/archive/9e6a250649f0df1a00be0649e7384d7a69bbfaab.zip#subdirectory=control-plane-kit-operations" \
-    "control-plane-kit-interpreters[cloudflare,docker,gateway,public-dns] @ https://github.com/OpenJ92/control-plane-kit-interpreters/archive/aedf66b860ac028bd4de3e5c31da02573519df62.zip"
+    "control-plane-kit-interpreters[cloudflare,docker,gateway,public-dns] @ https://github.com/OpenJ92/control-plane-kit-interpreters/archive/706a0c47698e649599d7c059f00a62804fb81b40.zip"
 
 COPY products/cpk_server/src ./products/cpk_server/src
 COPY products/cpk_local_gateway/src ./products/cpk_local_gateway/src
