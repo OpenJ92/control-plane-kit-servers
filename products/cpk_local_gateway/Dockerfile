@@ -10,8 +10,8 @@ ENV PIP_DEFAULT_TIMEOUT=120 \
 WORKDIR /app
 
 RUN python -m pip install --no-cache-dir \
-    "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/9e6a250649f0df1a00be0649e7384d7a69bbfaab.zip#subdirectory=control-plane-kit-core" \
-    "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/e825ae127750ca569175cc10cea7595768decfae.zip" \
+    "control-plane-kit-core @ https://github.com/OpenJ92/control-plane-kit/archive/89d3f33bb83c5b0c91c53cfb2f92e1061757cb05.zip#subdirectory=control-plane-kit-core" \
+    "control-plane-kit-server-sdk[fastapi] @ https://github.com/OpenJ92/control-plane-kit-server-sdk/archive/8c4b2e946b763812cf373a7e074174757429c69d.zip" \
     "fastapi>=0.115" \
     "PyJWT[crypto]>=2.10" \
     "uvicorn>=0.30" \

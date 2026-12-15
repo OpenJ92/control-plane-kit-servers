@@ -64,6 +64,10 @@ _READS = {
     "read.approval-detail": "Inspect an existing approval request; reading never approves or executes the plan.",
     "read.plan-runs": "Read runs associated with a plan.",
     "read.run-events": "Read durable events for one run.",
+    "read.current-health-observation": (
+        "Read this caller's receipt for one Current health observation by workspace and observation ID. "
+        "The receipt records the selected revision, time and receiver outcome or bounded failure. "
+        "Reading it never sends a health check."),
     "read.execution-lease-renewal": (
         "Inspect the expired worker lease on an exact workspace run. Review the completed activity, "
         "ready activities and proposal fingerprint or the refusal reason. Requires workspace read access."),
@@ -95,6 +99,11 @@ _GRANDPARENT_READS = frozenset(("read.workspace", "read.desired-graph",
     "read.desired-topology-draft-revision", "read.desired-topology-draft-revision-attempts"))
 
 _STANDARD_COMMANDS = {
+    "command.current-health.observe": (
+        "Request one protected health check of the selected socket on the Current revision. "
+        "Requires node-control:execute and scoped runtime and signing access. Keep the idempotency key: "
+        "reuse it for this same request after a lost reply. A new key requests a new observation. "
+        "Read the receipt with get_current_health_observation."),
     "command.execution-lease-renewal.confirm": (
         "With recovery:renew-claim in this workspace, confirm the exact preview fingerprint and retain the "
         "action ID. This renews the same worker for 600 seconds. Execution requires a separate worker call. "
@@ -255,6 +264,16 @@ def _input_schema(route, *, supports_recipe=True):
     if route.route_id == "read.product-topology-preview":
         return _closed_schema({"workspace_id": {"type": "string"},
             "recipe": {"oneOf": [_product_recipe_schema(), _ingress_extension_schema()]}})
+    if route.route_id in {"command.current-health.observe", "read.current-health-observation"}:
+        reference = {"type": "string", "minLength": 1, "maxLength": 200}
+        fields = {"workspace_id": {**reference, "maxLength": 512}}
+        if route.route_id == "read.current-health-observation":
+            fields["observation_id"] = reference
+        else:
+            fields.update(node_id=reference, provider_socket_name=reference,
+                health_kind={"enum": ["liveness", "readiness"]},
+                idempotency_key=reference)
+        return _closed_schema(fields)
     if route.route_id in {
         "read.execution-lease-renewal", "read.execution-lease-renewal-receipt",
         "command.execution-lease-renewal.confirm",
@@ -431,6 +450,7 @@ class StandardMcpAdapter:
                     "command.operation-session.start": "read.desired-topology-draft-revision",
                     "command.deployment.admit": "read.approval-detail",
                     "command.execution-lease-renewal.confirm": "read.execution-lease-renewal",
+                    "command.current-health.observe": "read.current-health-observation",
                     "command.workspace-administration.create": "read.workspace-permissions",
                     "command.workspace-permission.grant": "read.workspace-permission-history",
                     "command.workspace-permission.revoke": "read.workspace-permission-history",
@@ -452,7 +472,8 @@ class StandardMcpAdapter:
                 self.tools[binding.mcp_tool_name] = Tool(name=binding.mcp_tool_name, description=description,
                     input_schema=_input_schema(route, supports_recipe=supports_recipe), output_schema=_output_schema(route),
                     annotations=ToolAnnotations(read_only_hint=False, destructive_hint=route_id in ("command.deployment.admit", "command.workspace-permission.revoke"),
-                        idempotent_hint=False, open_world_hint=route_id == "command.deployment.admit"))
+                        idempotent_hint=route_id == "command.current-health.observe",
+                        open_world_hint=route_id in ("command.deployment.admit", "command.current-health.observe")))
         discovery_guidance = (
             "Use list_registered_products for the workspace's active products, following its scoped cursor; "
             "use get_registered_product with the exact returned descriptor digest for socket and configuration shapes. "

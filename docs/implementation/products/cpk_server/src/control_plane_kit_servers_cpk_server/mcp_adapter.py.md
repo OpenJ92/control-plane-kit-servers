@@ -1,4 +1,9 @@
-# `mcp_adapter.py`
+Source: [mcp_adapter.py](../../../../../../products/cpk_server/src/control_plane_kit_servers_cpk_server/mcp_adapter.py).
+Maintain this companion with the standard MCP tool schemas.
+
+The Current observation command advertises a 200-character limit for the node,
+socket and idempotency key. The receipt read applies that limit to the
+observation ID. Each workspace ID keeps the workspace contract's 512 limit.
 
 Servers #397 composes released `mcp==2.3.0` low-level Server and its ordinary
 Streamable HTTP ASGI application over the existing application boundary.

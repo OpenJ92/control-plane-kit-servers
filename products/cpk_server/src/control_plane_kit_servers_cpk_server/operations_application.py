@@ -81,6 +81,7 @@ class OperationsEffectPorts:
     secret_metadata_reader: SecretVersionMetadataReader | None = None
     delegation_key_generator: DelegationKeyGenerator | None = None
     secret_custodian: SecretCustodian | None = None
+    current_health_dispatcher: object | None = None
 
 
 def _utc_now():
@@ -139,6 +140,10 @@ class OperationsApplicationFactory:
                 management_reads=ManagedRuntimeAssignmentReadService(unit_of_work,
                     administration_policy=administration))}
             service_options["lease_renewal_installation_id"] = installation_id
+            from control_plane_kit_operations.current_health_observations import CurrentHealthObservationService
+            service_options["current_health_observations"] = CurrentHealthObservationService(
+                unit_of_work, effect_policy=policy, health_receiver_decoders=ports.health_receiver_decoders,
+                dispatcher=ports.current_health_dispatcher, clock=clock, id_factory=ids.service)
             application_options = {"authority_mode": "dynamic", "workspace_context_resolver":
                 WorkspaceContextResolver(unit_of_work, installation_id=installation_id)}
         authorizer = SecretUseAuthorizationService(unit_of_work)

@@ -1,3 +1,10 @@
+Source: [test_standard_mcp.py](../../../../../products/cpk_server/tests/test_standard_mcp.py).
+Maintain this companion with the released-client discovery tests.
+
+Both protocol versions count a fresh Current health observation as a command
+that can reach the gateway. Reading its saved receipt is a read-only tool.
+The test compares the entire advertised command set with the expected set.
+
 Product discovery laws use real released SDK clients in both eras and the actual
 HTTP/read-owner projection over immutable store-return records/pages. They
 compare scoped pages and exact detail with HTTP, retain exact product identity
