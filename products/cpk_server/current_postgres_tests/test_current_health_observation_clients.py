@@ -91,3 +91,91 @@ class CurrentRelayBindingTests(unittest.IsolatedAsyncioTestCase):
         signer.sign_observation.assert_not_called()
         client.dispatch.assert_not_called()
         invocations.admit.assert_not_called()
+
+
+class CurrentObservationPostgresClientTests(StandardMcpFixture, unittest.IsolatedAsyncioTestCase):
+    async def test_one_signed_gateway_read_is_recoverable_from_a_fresh_client(self):
+        from contextlib import asynccontextmanager
+        import time
+        from unittest.mock import patch
+        from uuid import uuid4
+        import httpx
+        import httpx2
+        from fastapi import FastAPI
+        from control_plane_kit_core import NodeHealthReadOutcome, ReceiverManagementRoutesCodec
+        from control_plane_kit_interpreters.probes.health_signing import Ed25519HealthCredentialPairSigner
+        from control_plane_kit_interpreters.probes.health_transport import SignedGatewayHealthClient
+        from control_plane_kit_server_sdk.fastapi import install_cpk_wrapper
+        from control_plane_kit_servers_cpk_local_gateway.health_relay import GatewayHealthRelay
+        from control_plane_kit_servers_cpk_local_gateway.health_transit_verification import gateway_health_transit_verifier_from_artifact
+        from control_plane_kit_servers_cpk_local_gateway.server import create_app as create_gateway
+        from control_plane_kit_servers_cpk_server.current_health_observation import CurrentHealthObservationDispatcher
+        from control_plane_kit_servers_cpk_server.operations_application import (
+            OperationsApplicationFactory, OperationsEffectPorts, OperationsIdFactories, WorkspaceAuthorityConfiguration)
+        from receiver_acceptance_material import AuthoredMaterial
+        from receiver_acceptance_ports import InstalledTransport, KeyMaterialSubstitute, PublicAddressSubstitute
+        from tests.current_health_observation_fixture import CurrentHealthObservationFixture, prepare_current_health_graph
+
+        material = AuthoredMaterial()
+        operator = self.host.verifier.authenticate(b"valid-token").identity
+        class Fixture(CurrentHealthObservationFixture, unittest.TestCase):
+            pass
+        fixture = Fixture()
+        self.addCleanup(fixture.doCleanups)
+        fixture.initialize_workspace()
+        prepare_current_health_graph(fixture, graph=material.a, documents=material.documents,
+            public_keys=material.public, decoders=material.decoders, identity=operator)
+        workload = FastAPI()
+        install_cpk_wrapper(workload, configuration=material.configurations["api"],
+                            readiness=lambda: NodeHealthReadOutcome.HEALTHY)
+        workload_http = InstalledTransport({"api": workload})
+        artifacts = {a.artifact_id: a for a in material.a.nodes["gateway"].configuration_artifacts}
+        routes = ReceiverManagementRoutesCodec().decode_bytes(artifacts["gateway-health-targets"].content.encode())
+        clock = lambda: int(time.time())
+        gateway = create_gateway(control_configuration=material.configurations["gateway"],
+            health_relay=GatewayHealthRelay(routes, gateway_health_transit_verifier_from_artifact(
+                artifacts["gateway-health-transit"]), clock=clock, transport=workload_http))
+        keys = KeyMaterialSubstitute(material)
+        dispatcher = CurrentHealthObservationDispatcher(Ed25519HealthCredentialPairSigner(keys, clock),
+            SignedGatewayHealthClient(clock, public_resolver=PublicAddressSubstitute(),
+                                      transport=httpx.ASGITransport(app=gateway)))
+
+        @asynccontextmanager
+        async def client_host(sender):
+            ids = OperationsIdFactories(*(lambda: uuid4().hex for _ in range(5)))
+            ports = OperationsEffectPorts(None, None, None, material.decoders, self.fail,
+                disabled_runtime_adapter=self.fail, current_health_dispatcher=sender)
+            factory = OperationsApplicationFactory(fixture.unit_of_work, ports, ids,
+                workspace_authority=WorkspaceAuthorityConfiguration(fixture.administration_policy,
+                                                                    fixture.capability_policy))
+            with patch.object(self.host.server, "_operations_application", return_value=factory()):
+                app = self.host.server.create_app(self.host.config, self.host.verifier, control=self.host.authority.config)
+            async with app.router.lifespan_context(app), httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
+                    base_url="http://127.0.0.1:8080", headers={"Authorization": "Bearer valid-token"}) as http:
+                async with self.client(http=http) as native:
+                    yield http, native
+
+        async with gateway.router.lifespan_context(gateway), workload.router.lifespan_context(workload):
+            async with client_host(dispatcher) as (_, native):
+                first = await native.call_tool(REQUEST, INPUT)
+                self.assertFalse(first.is_error, first.structured_content)
+                receipt = first.structured_content
+                self.assertEqual((receipt["node_id"], receipt["health_kind"], receipt["outcome"]),
+                                 ("api", "readiness", "healthy"))
+                self.assertEqual(receipt["status"], "observed")
+                self.assertTrue(receipt["completed_at"])
+                self.assertTrue(receipt["current_graph_id"])
+                self.assertTrue(receipt["current_projection_id"])
+                self.assertGreater(receipt["current_revision"], 0)
+            async with client_host(None) as (http, fresh):
+                repeat = await fresh.call_tool(REQUEST, INPUT)
+                self.assertFalse(repeat.is_error, repeat.structured_content)
+                self.assertEqual(repeat.structured_content, receipt)
+                coords = {"workspace_id": INPUT["workspace_id"], "observation_id": receipt["observation_id"]}
+                read = await fresh.call_tool(RECEIPT, coords)
+                self.assertFalse(read.is_error, read.structured_content)
+                self.assertEqual(read.structured_content, receipt)
+                observed = await http.get(f"/workspaces/{coords['workspace_id']}/health-observations/{coords['observation_id']}")
+                self.assertEqual((observed.status_code, observed.json()), (200, receipt))
+        self.assertEqual(len(workload_http.calls), 1)
+        self.assertEqual(len(keys.calls), 2)
