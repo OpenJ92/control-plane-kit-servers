@@ -53,40 +53,6 @@ class CountedService:
         return self.owner.handle(request)
 
 
-class FixtureReplyLost(httpx2.ReadError):
-    """Only this fixture's injected loss may be handled as the expected error."""
-
-
-class DropCompletedReply(httpx2.AsyncBaseTransport):
-    """Lose one response after the actual ASGI host completed that request."""
-    def __init__(self, app, tool):
-        self.inner = httpx2.ASGITransport(app=app)
-        self.tool, self.sends, self.dropped = tool, 0, False
-        self.loss = None
-
-    async def handle_async_request(self, request):
-        body = await request.aread()
-        try:
-            frame = json.loads(body)
-        except (ValueError, UnicodeError):
-            frame = {}
-        matches = (frame.get("method") == "tools/call"
-            and frame.get("params", {}).get("name") == self.tool)
-        if matches:
-            self.sends += 1
-        response = await self.inner.handle_async_request(request)
-        if matches and not self.dropped:
-            await response.aread()
-            await response.aclose()
-            self.dropped = True
-            self.loss = FixtureReplyLost("synthetic completed response loss", request=request)
-            raise self.loss
-        return response
-
-    async def aclose(self):
-        await self.inner.aclose()
-
-
 class AuthoringPersistenceCases(DraftCatalogueFixture, StandardMcpFixture):
     mode = "auto"
 
@@ -176,26 +142,6 @@ class AuthoringPersistenceCases(DraftCatalogueFixture, StandardMcpFixture):
         result = await client.call_tool(tool, {"workspace_id": "workspace-a", **arguments})
         self.assertFalse(result.is_error, result.structured_content)
         return result.structured_content
-
-    async def assert_transport_loss(self, tool, arguments):
-        # The SDK propagates transport task errors when its Client context
-        # exits. Follow the existing planning test across that whole boundary;
-        # unrelated errors and helper assertions are never swallowed.
-        transport = DropCompletedReply(self.app, tool)
-        caught = None
-        received = False
-        try:
-            async with httpx2.AsyncClient(transport=transport, base_url="http://127.0.0.1:8080",
-                    headers={"Authorization": "Bearer valid-token"}) as http:
-                async with self.client(self.mode, http=http) as client:
-                    await client.call_tool(tool, {"workspace_id": "workspace-a", **arguments})
-                    received = True
-        except* FixtureReplyLost as errors:
-            caught = errors
-        self.assertFalse(received, "SDK returned a tool result despite injected response loss")
-        self.assertIsNotNone(caught, "SDK did not report the injected transport loss")
-        self.assertIsNotNone(caught.subgroup(lambda error: error is transport.loss))
-        return transport
 
     async def test_register_portable_managed_connector_alongside_active_seed(self):
         lane = ROOT / "products" / "cloudflared_connector"
