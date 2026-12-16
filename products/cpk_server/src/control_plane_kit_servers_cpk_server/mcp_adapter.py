@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import json
 import re
 
+from control_plane_kit_core import topology
 from control_plane_kit_core.operations import HTTP_ONLY_COMMAND_ROUTE_IDS
 from control_plane_kit_operations.desired_topology_drafts import DesiredTopologyDraftError, DesiredTopologyDraftResult
 from jsonschema import Draft202012Validator
@@ -213,6 +214,8 @@ def _graph_schema():
     # Core owns the nested node, edge, runtime and authority variants.
     entries = {"type": "object", "additionalProperties": {"type": "object"}}
     graph = _closed_schema({"name": {"type": "string"}, "nodes": entries, "edges": entries, "runtimes": entries})
+    if hasattr(topology, "ManagementEdge"):
+        graph["properties"]["management_edges"] = entries
     for field in ("public_ingresses", "delegation_authorities"):
         graph["properties"][field] = {"type": "array", "items": {"type": "object"}}
     return graph
