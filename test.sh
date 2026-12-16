@@ -25,6 +25,12 @@ case "${1:-}" in
     [ "$#" = 4 ] || { echo 'expected Core/Operations, Interpreters and SDK checkouts' >&2; exit 2; }
     POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
     ;;
+  --management-edge-wrapper-tests)
+    [ "$#" = 3 ] && [ "$3" = 30dc9c35ef494a0324666b34005557c483153694 ] || exit 2
+    [ "$(git -C "$2" rev-parse --verify "$3^{commit}")" = "$3" ] || exit 2
+    CURRENT_SOURCE=$3
+    POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
+    ;;
   --current-mcp-postgres-tests)
     case "$#" in
       2) ;;
@@ -64,7 +70,7 @@ esac
 root_artifact_selection
 
 case "${1:-}" in
-  --signed-handoff-postgres-tests|--current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
+  --management-edge-wrapper-tests|--signed-handoff-postgres-tests|--current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
   *)
     # Each full run takes its own baseline. Only the nested image smokes
     # receive it. Scoped commands keep their original cleanup contracts.
@@ -441,6 +447,21 @@ if [ "${1:-}" = --mcp-source-tests ]; then
   fi
   exit 0
 fi
+if [ "${1:-}" = --management-edge-wrapper-tests ]; then
+  # Reuse the wrapper gate below. The controller gets committed source only,
+  # and runs the two cached product images without rebuilding or pulling.
+  [ -z "$(git status --porcelain)" ] || { echo 'commit the wrapper proof before running it' >&2; exit 2; }
+  edge_export=$(mktemp -d /tmp/cpk-wrapper-edge.XXXXXXXX)
+  trap 'rm -rf -- "$edge_export"' EXIT
+  server_revision=$(git rev-parse HEAD)
+  git -C "$2" archive --output="$edge_export/owners.tar" "$CURRENT_SOURCE" \
+    control-plane-kit-core/src control-plane-kit-operations/src
+  git archive --output="$edge_export/products.tar" "$server_revision" products src
+  tar -xf "$edge_export/owners.tar" -C "$edge_export"
+  tar -xf "$edge_export/products.tar" -C "$edge_export"
+  rm "$edge_export/owners.tar" "$edge_export/products.tar"
+  echo "Wrapper source qualification servers=$server_revision core/operations=$CURRENT_SOURCE"
+else
 docker run --rm "$IMAGE"
 docker run --rm "$IMAGE" \
   sh -c 'cd /tmp && python -c "import control_plane_kit_servers; print(\"control-plane-kit-servers import ok\")"'
@@ -528,6 +549,8 @@ except (RootArtifactError, ValueError, TypeError, KeyError, OSError):
     raise SystemExit(1)
 PY
 )
+
+fi
 
 # Source-built file and wrapper witnesses. Only this isolated controller receives
 # local daemon authority; the ordinary package suite above remains socket-free.
@@ -623,6 +646,25 @@ PY
     EXISTING="$(docker image ls -q --no-trunc --filter "reference=$image_tag")"
     [ -z "$EXISTING" ] || { echo 'wrapper source image tag already exists' >&2; exit 1; }
   done
+  if [ "${1:-}" = --management-edge-wrapper-tests ]; then
+    HELPER_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+    docker network create --internal \
+      --label "org.openj92.cpk.test-run=$RUN" \
+      --label org.openj92.project=control-plane-kit-servers "$RUN" > "$RECORDS/network"
+    NETWORK_ID="$(cat "$RECORDS/network")"
+    docker run --pull never --name "$RUN" --cidfile "$RECORDS/controller" \
+      --label "org.openj92.cpk.test-run=$RUN" --label org.openj92.project=control-plane-kit-servers \
+      --network "$NETWORK_ID" --workdir /qualified \
+      --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
+      --mount "type=bind,source=$edge_export,target=/qualified,readonly" \
+      -e DOCKER_HOST=unix:///var/run/docker.sock -e DOCKER_CONFIG=/tmp/cpk-wrapper-empty-docker-config \
+      -e PYTHONDONTWRITEBYTECODE=1 \
+      -e PYTHONPATH=/qualified:/qualified/control-plane-kit-core/src:/qualified/control-plane-kit-operations/src:/qualified/src:/qualified/products/cpk_server/src:/qualified/products/cpk_local_gateway/src:/qualified/products/cpk_local_gateway/tests:/qualified/products/hello_server/src:/qualified/products/secrets_server/src \
+      -e "CPK_SECRET_TEST_RUN=$RUN" -e "CPK_SECRET_HELPER_IMAGE=$HELPER_IMAGE_ID" \
+      -e "CPK_SECRET_ENGINE_ID=$ENGINE_ID" -e "CPK_SECRET_NETWORK=$NETWORK_ID" \
+      "$HELPER_IMAGE_ID" python products/secrets_server/tests/live_numeric_bootstrap.py --management-edge
+    exit 0
+  fi
   docker build -f products/secrets_server/Dockerfile \
     --label "org.openj92.cpk.test-run=$RUN" \
     --iidfile "$RECORDS/image" -t "$TAG" .
@@ -666,6 +708,11 @@ PY
     -e "CPK_SECRET_NETWORK=$NETWORK_ID" \
     "$HELPER_IMAGE_ID" python products/secrets_server/tests/live_numeric_bootstrap.py
 )
+
+if [ "${1:-}" = --management-edge-wrapper-tests ]; then
+  echo 'management edge controller and network cleanup verified'
+  exit 0
+fi
 
 CPK_SECRETS_SMOKE_PROFILE=wrapped-source \
 CPK_SECRETS_BUILD_CONTROLLER=0 \

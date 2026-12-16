@@ -1,5 +1,15 @@
 Source: [live_wrapper_artifacts.py](../../../../../products/cpk_local_gateway/tests/live_wrapper_artifacts.py).
 
+For #471 the controller authors a readiness edge named `hello-ready` and
+encodes and decodes the graph through Core. It renders the decoded edge again
+and checks that the gateway's read-only route file has the same digest.
+A signed request through that alias must return Hello's healthy readiness
+result for the exact receiver and declaration. Changing only the alias to
+the previous `database-management` must yield 403. Presenting a workload
+credential for gateway transit must yield 401. Requests carry the signatures.
+The test covers product communication only. It does not perform the
+zero-file predecessor upgrade, select Desired or advance Current.
+
 #191 reuses the existing numeric-bootstrap daemon/network/resource ledger and
 current gateway control fixtures for an actual Hello/gateway artifact pair. The
 ordinary package tests receive no Docker socket. This joined artifact check adds

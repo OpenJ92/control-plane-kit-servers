@@ -256,10 +256,42 @@ def _controls(origin, value, sensitive):
         assert _read("GET", origin, "/__control/health/liveness", token=undeclared)[0] == 401
 
 
+def _authored_gateway(gateway, contract):
+    """Round-trip a real edge and use only the projection reconstructed from it."""
+    from control_plane_kit_core.topology import DEFAULT_GRAPH_CODEC, ManagementEdge, render_management_routes
+    from control_plane_kit_servers_cpk_local_gateway.health_relay_configuration import (
+        gateway_health_relay_configuration_artifact,
+    )
+    from gateway_control_fixtures import topology
+
+    _, original = topology(gateway, contract)
+    graph = original.require_valid()
+    source = gateway.config.target.node_id.value
+    target = gateway.world.target
+    edge = ManagementEdge("hello-ready", source, target.node_id.value,
+                          target.provider_socket_name.value, core.NodeHealthReadKind.READINESS)
+    authored = replace(graph, management_edges=(edge,))
+    trust, legacy, control = gateway.artifacts
+    routes = gateway_health_relay_configuration_artifact(render_management_routes(authored, source))
+    assert routes.content_digest != legacy.content_digest
+    node = authored.node(source)
+    authored = authored.update_node(replace(node, configuration_artifacts=tuple(
+        routes if item.artifact_id == routes.artifact_id else item for item in node.configuration_artifacts)))
+    saved = DEFAULT_GRAPH_CODEC.decode(DEFAULT_GRAPH_CODEC.encode(authored))
+    assert saved.management_edges == (edge,)
+    rendered = render_management_routes(saved, source)
+    binding, = rendered.targets
+    assert binding.target_id == edge.edge_id and binding.target == target
+    assert binding.declaration == gateway.world.declaration
+    installed = gateway_health_relay_configuration_artifact(rendered)
+    assert installed == routes
+    return (trust, installed, control), binding.target_id
+
+
 def exercise_wrapper_artifacts(*, engine, sdk, resources, labels, network_id,
                                hello_reference, gateway_reference, mode, expected_attribution, expected_source=None,
                                hello_health_reads=(core.NodeHealthReadKind.LIVENESS, core.NodeHealthReadKind.READINESS),
-                               expected_execution_ids=None):
+                               expected_execution_ids=None, authored_edge=False):
     """Caller owns the existing exact cleanup ledger, daemon and internal network."""
     assert mode in ("source-built", "published-digest")
     assert hello_health_reads in ((core.NodeHealthReadKind.READINESS,),
@@ -308,6 +340,10 @@ def exercise_wrapper_artifacts(*, engine, sdk, resources, labels, network_id,
     hello = SimpleNamespace(config=hello_config, world=world)
     gateway = fixture(gateway_control, world)
     gateway_contract = gateway_health_source_runtime_contract(*gateway.artifacts)
+    route_id = "database-management"
+    if authored_edge:
+        gateway.artifacts, route_id = _authored_gateway(gateway, gateway_contract)
+        gateway_contract = gateway_health_source_runtime_contract(*gateway.artifacts)
     sensitive, containers = [], []
 
     def launch(name, artifacts, environment, alias):
@@ -371,7 +407,7 @@ def exercise_wrapper_artifacts(*, engine, sdk, resources, labels, network_id,
         transit = world.transit.token(world.transit.grant(request, issued_at=now - 1,
             not_before=now - 1, expires_at=now + 60)).decode()
         sensitive.extend((workload_token, transit))
-        envelope = {"profile": "cpk-gateway-health-relay-request.v2", "target_id": "database-management",
+        envelope = {"profile": "cpk-gateway-health-relay-request.v2", "target_id": route_id,
             "attempt_id": "attempt-a", "request": request.descriptor(), "workload_credential": workload_token}
         status, body = _read("POST", "http://wrapped-gateway:8000", "/cpk/health/readiness",
             token=transit, body=envelope)
@@ -382,6 +418,17 @@ def exercise_wrapper_artifacts(*, engine, sdk, resources, labels, network_id,
             token=workload_token, body=envelope)[0] == 401
         assert _read("POST", "http://wrapped-gateway:8000", "/cpk/health/readiness",
             token=transit, body={**envelope, "target_id": "not-installed"})[0] == 403
+        if authored_edge:
+            # The identical credentials must fail on the old fixture alias.
+            assert _read("POST", "http://wrapped-gateway:8000", "/cpk/health/readiness",
+                token=transit, body={**envelope, "target_id": "database-management"})[0] == 403
+            routes = gateway.artifacts[1]
+            gateway_process.reload()
+            mount, = (item for item in gateway_process.attrs["Mounts"] if item["Destination"] == routes.target_path)
+            assert not mount["RW"] and sdk.configuration_artifact_digest(mount["Name"]) == routes.content_digest
+            print(json.dumps({"management_edge": route_id, "routes_digest": routes.content_digest,
+                              "readiness": result.outcome.value, "http": status, "wrong_credential": 401,
+                              "removed_alias": 403, "read_only_mount": True}), flush=True)
         for name in ("hello", "gateway"):
             refused = launch(name, (), {}, "unconfigured-" + uuid4().hex)
             assert refused.wait(timeout=20)["StatusCode"] != 0, "artifact accepted absent configuration"

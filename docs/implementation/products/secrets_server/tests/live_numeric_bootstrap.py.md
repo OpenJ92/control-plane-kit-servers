@@ -1,6 +1,11 @@
 Source: [live_numeric_bootstrap.py](../../../../../products/secrets_server/tests/live_numeric_bootstrap.py).
 Maintain with the actual source recipe, interpreter materialization and owning gate.
 
+The focused #471 invocation reuses this controller’s labeled resource cleanup
+for the published Hello and gateway pair only. It verifies the internal test
+network and exits through the same cleanup path. It makes no Secrets bootstrap
+or CPK installation claim. The default invocation retains all normal checks.
+
 This existing designated Docker controller runs inside the owning suite, checks its expected engine/network/image labels, and tracks exact resources before use. The source Secrets image is built by the normal gate. Existing numericUID10006/account/HOME/PID, private0400 actual delivery/read-only/otherUID denial, retained writable data, provider auth and redaction laws remain. CPK's UID10001 private recipient probe is unchanged.
 
 The product helper now produces an actual public artifact from synthetic authority. One additional labelled volume is appended to the existing resource list before materialization. Existing DockerSdkClient materialize_configuration_artifact/digest and DockerSdkConfigurationMount deliver only public content, with their helper IDs included in existing absence checks. The provider receives that read-only mount alongside unchanged private/data mounts; no environment or command override supplies the path. Actual Config.Env must contain the recipe's exact variable/path, and actual file checks require regular0444/read-only bytes matching the public artifact digest.
