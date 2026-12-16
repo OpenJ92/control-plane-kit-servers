@@ -1,6 +1,8 @@
 """Author a first receiver through MCP without selecting or executing the draft."""
 import unittest
 
+from jsonschema import Draft202012Validator
+from control_plane_kit_core import topology
 from control_plane_kit_core.operations import ControlPlaneServiceRole
 from control_plane_kit_core.policies import PolicyScope
 from control_plane_kit_core.topology import DEFAULT_GRAPH_CODEC
@@ -11,11 +13,44 @@ from test_standard_mcp import StandardMcpFixture
 
 
 class ManagementEdgeClientTests(StandardMcpFixture, unittest.IsolatedAsyncioTestCase):
-    async def test_legacy_client_receives_revision(self):
-        await self.author_revision("legacy", lose_reply=False)
+    async def test_legacy_client_full_graph_contract(self):
+        await self.check_authoring("legacy", lose_reply=False)
 
-    async def test_fresh_client_recovers_revision_after_lost_reply(self):
-        await self.author_revision("auto", lose_reply=True)
+    async def test_auto_client_full_graph_contract(self):
+        await self.check_authoring("auto", lose_reply=True)
+
+    async def check_authoring(self, mode, *, lose_reply):
+        # Select by the public graph value independently of the adapter's export check.
+        graph = topology.DeploymentGraph("discovery")
+        supported = hasattr(graph, "management_edges")
+        self.assertEqual(hasattr(topology, "ManagementEdge"), supported)
+        if not supported:
+            # A mixed selection must fail, never turn a new owner's proof into a legacy pass.
+            self.assertFalse(hasattr(admission, "FirstReceiverDraftTests"), "receiver owner requires edge support")
+        async with self.client(mode) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            for name, fields in (
+                ("create_desired_topology_draft", {"title": "Graph"}),
+                ("revise_desired_topology_draft", {"draft_id": "draft", "expected_head_revision": 1}),
+            ):
+                schema = tools[name].input_schema
+                shape = schema["properties"]["graph"]
+                self.assertEqual("management_edges" in shape["properties"], supported)
+                self.assertNotIn("management_edges", shape["required"])
+                if not supported:
+                    args = {"workspace_id": "workspace-a", "session_id": "session", "idempotency_key": name,
+                            "graph": DEFAULT_GRAPH_CODEC.encode(graph), **fields}
+                    Draft202012Validator(schema).validate(args)
+                    args["graph"]["management_edges"] = {"api": {"gateway": "gateway", "member": "api"}}
+                    refused = await client.call_tool(name, args)
+                    self.assertTrue(refused.is_error)
+                    self.assertEqual(refused.structured_content["error"]["status"], 400)
+        if supported:
+            await self.author_revision(mode, lose_reply=lose_reply)
+            print(f"{mode}: first receiver revision verified")
+        else:
+            self.assertEqual(self.host.services[ControlPlaneServiceRole.PLANNING].requests, [])
+            print(f"{mode}: legacy create and revise rejected edges before dispatch")
 
     async def author_revision(self, mode, *, lose_reply):
         fixture = admission.FirstReceiverDraftTests()

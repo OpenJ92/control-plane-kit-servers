@@ -27,7 +27,9 @@ When the selected Core exports `ManagementEdge`, both full-graph inputs also
 accept an optional `management_edges` map keyed by edge ID. The Core codec
 validates each binding. Older graph documents omit the map. Earlier Core
 selections retain their closed input schema. The [client proof](../../../../../../products/cpk_server/current_postgres_tests/test_management_edge_clients.py)
-uses synthetic registered products and stops at draft readback.
+checks both SDK modes against the selected Core graph. Older owners reject the
+additional field on create and revise before dispatch. Edge-capable owners must
+save the synthetic first receiver and pass exact draft readback.
 For configured files, pass the receipt's workspace, draft and revision to
 `get_desired_topology_draft_revision_metadata`. A workspace reader can compare
 the returned graph ID and each node's file paths, modes and digests. Operations
