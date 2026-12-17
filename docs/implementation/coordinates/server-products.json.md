@@ -1,9 +1,24 @@
 Source: [coordinates/server-products.json](../../../coordinates/server-products.json).
 Maintain this companion alongside its source and selected dependencies.
 
+## First management binding (Servers #471)
+
+The server and bootstrap recipes select Core and Operations `f06ac39f`,
+Interpreters `87478bb7`, SDK `6bb3980e` and Secrets `acb279eb`.
+The first two consume the same graph and predecessor contracts used by the
+Docker interpreter. The SDK and Secrets require the same Core archive.
+Check the full commits in the manifest against the installed distributions.
+The artifact digests still identify the earlier published images.
+
+The [MCP client check](../products/cpk_server/current_postgres_tests/test_management_edge_clients.py.md)
+exercises draft storage and readback. The [wrapper check](../test.sh.md)
+exercises graph-derived routing to an already configured receiver.
+The disposable transition still has to start with an ordinary installation
+and prove both replacements, the retained connectors and signed readiness.
+
 ## Standalone Current health observation (Core #2084)
 
-The recipes select Core and Operations `89d3f33b`, SDK `8c4b2e94`, Secrets
+The earlier recipes selected Core and Operations `89d3f33b`, SDK `8c4b2e94`, Secrets
 `1ef39a97` and Interpreters `74bd28d3`. The CPK server image uses the
 [observation dispatcher](../products/cpk_server/src/control_plane_kit_servers_cpk_server/current_health_observation.py.md).
 An existing installation needs the explicit Operations observation-table

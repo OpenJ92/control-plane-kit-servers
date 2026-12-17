@@ -1,6 +1,13 @@
 Source: [pyproject.toml](../../pyproject.toml).
 Maintain this companion alongside its source and selected dependencies.
 
+## Management edge dependencies (#471)
+
+The [selected revisions](coordinates/server-products.json.md) give the server,
+SDK, Secrets and Docker interpreter a single Core archive. The installed
+package and CPK image must agree on the Core, Operations, SDK and interpreter
+versions. Secrets is a separate service in the packaged installation.
+
 ## #341 accepted dependency cohort
 
 The selected source cohort is Core/Operations `4cc1716b`, Interpreters

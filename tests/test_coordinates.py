@@ -344,7 +344,7 @@ class CoordinateGenerationTests(unittest.TestCase):
         )
         self.assertEqual(
             document["upstreams"]["control_plane_kit_secrets_commit"],
-            "1ef39a97bf0a02f2fc77a5a15ac7caf75bd89156",
+            "acb279eb83232e4fae07ad6d6ce3da37f5e1c170",
         )
         self.assertEqual(
             secrets_server["image"]["digest"],

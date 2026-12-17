@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PRODUCT = ROOT / "products" / "secrets_server"
 PATH = "/etc/cpk/secrets-server/control.json"
 ENVIRONMENT = "CPK_WRAPPER_CONFIGURATION_FILE"
-ACCEPTED_SECRETS = "1ef39a97bf0a02f2fc77a5a15ac7caf75bd89156"
+ACCEPTED_SECRETS = "acb279eb83232e4fae07ad6d6ce3da37f5e1c170"
 
 
 class SecretsSourceControlProductTests(unittest.TestCase):

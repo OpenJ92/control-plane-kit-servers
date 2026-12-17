@@ -4,7 +4,7 @@ set -eu
 . ./scripts/root_artifact_shell.sh
 
 owner_sha=2ef2edf459d167db3ec5a27b6f7cc35477e3d2920bd551863aedbdce149f2f7d
-operations_commit=89d3f33bb83c5b0c91c53cfb2f92e1061757cb05
+operations_commit=f06ac39fad30339f493949c9fbc19562e7f5a9c0
 schema_sha=ae0b7343ac0ef1db310e674ee8a4a7f15b91ef416d667cf7692aa78113a6f119
 base_digest=sha256:1ba7174ee22461566750a516dac173fdd718ed9b059660f30c3ad3f9db79d0f4
 
