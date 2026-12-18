@@ -3,10 +3,12 @@ Maintain this companion alongside its source and selected dependencies.
 
 ## First management binding (Servers #471)
 
-The server and bootstrap recipes select Core and Operations `f06ac39f`,
-Interpreters `87478bb7`, SDK `6bb3980e` and Secrets `acb279eb`.
-The first two consume the same graph and predecessor contracts used by the
-Docker interpreter. The SDK and Secrets require the same Core archive.
+The server and bootstrap recipes select Core and Operations `c29ae0eb`,
+Interpreters `e6387efe`, SDK `0f353a2b` and Secrets `8da2ee16`.
+The SDK, Secrets and Docker interpreter require the same Core archive.
+The updated planner accounts for explicit gateway bindings when adding
+management to a running pair and retiring a wholly ephemeral deployment.
+Retained data still prevents that form of teardown.
 Check the full commits in the manifest against the installed distributions.
 The artifact digests still identify the earlier published images.
 

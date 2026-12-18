@@ -26,7 +26,7 @@ case "${1:-}" in
     POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
     ;;
   --management-edge-wrapper-tests)
-    [ "$#" = 3 ] && [ "$3" = f06ac39fad30339f493949c9fbc19562e7f5a9c0 ] || exit 2
+    [ "$#" = 3 ] && [ "$3" = c29ae0eb5fd49a3236c76bdd3d7bb4503ec402b4 ] || exit 2
     [ "$(git -C "$2" rev-parse --verify "$3^{commit}")" = "$3" ] || exit 2
     CURRENT_SOURCE=$3
     POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")

@@ -1,11 +1,11 @@
 {
   "schema": "cpk-servers.coordinates",
   "upstreams": {
-    "control_plane_kit_core_commit": "f06ac39fad30339f493949c9fbc19562e7f5a9c0",
-    "control_plane_kit_operations_commit": "f06ac39fad30339f493949c9fbc19562e7f5a9c0",
-    "control_plane_kit_interpreters_commit": "87478bb70ce8a3d63968c258d89229dd0db6c1dc",
-    "control_plane_kit_server_sdk_commit": "6bb3980e92edbf8854a01907b33e2cb5dff0842f",
-    "control_plane_kit_secrets_commit": "acb279eb83232e4fae07ad6d6ce3da37f5e1c170"
+    "control_plane_kit_core_commit": "c29ae0eb5fd49a3236c76bdd3d7bb4503ec402b4",
+    "control_plane_kit_operations_commit": "c29ae0eb5fd49a3236c76bdd3d7bb4503ec402b4",
+    "control_plane_kit_interpreters_commit": "e6387efe59f30b09788d9ccf6034171ed42e85dc",
+    "control_plane_kit_server_sdk_commit": "0f353a2b346251d618e3226aa849a7bdd712e14d",
+    "control_plane_kit_secrets_commit": "8da2ee16b75172d14fb4b0b8e0b31590e7bc7dff"
   },
   "products": [
     {
