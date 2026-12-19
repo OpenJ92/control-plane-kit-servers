@@ -20,6 +20,13 @@ if [ "${1:-}" = --cohort ]; then
   set -- --mcp-source-tests
 fi
 
+if [ "${1:-}" = --first-binding-postgres-tests ]; then
+  [ "$#" = 5 ] || exit 2
+  PG_TEST_CASE=test_first_binding_stops.FirstBindingStopClients
+  shift
+  set -- --current-mcp-postgres-tests "$@"
+fi
+
 case "${1:-}" in
   --signed-handoff-postgres-tests)
     [ "$#" = 4 ] || { echo 'expected Core/Operations, Interpreters and SDK checkouts' >&2; exit 2; }
@@ -409,6 +416,9 @@ if [ "${1:-}" = --current-mcp-postgres-tests ]; then
       rm "$fixture_export/interpreters.tar"
       PG_TEST_PATH="$PG_TEST_PATH:/qualified/interpreters/src"
       echo "MCP PostgreSQL qualification interpreters=$CURRENT_INTERPRETERS"
+    fi
+    if [ -n "$PG_TEST_CASE" ]; then
+      PG_TEST_PATH="$PG_TEST_ROOT:$PG_TEST_PATH"
     fi
     echo "MCP PostgreSQL source qualification servers=$server_revision owners=$CURRENT_SOURCE image=$PG_TEST_IMAGE"
     run_mcp_authoring_postgres --mount "type=bind,source=$fixture_export,target=/qualified,readonly"

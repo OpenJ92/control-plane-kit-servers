@@ -15,6 +15,10 @@ commit. It exports the selected sources for cross-package qualification. The
 packaged mode takes only the Core checkout and loads its matching test fixtures
 with the implementations installed in the image.
 
+For the five first-binding stops, use `--first-binding-postgres-tests` with
+both checkouts and commits in the same order. This is a focused source check.
+The packaged client gate continues to discover the whole directory.
+
 The default gate captures the Docker daemon ID and all containers, networks and
 volumes with the Servers project label before its first Docker workload. Each
 CPK image smoke compares against that same private baseline. The gate compares

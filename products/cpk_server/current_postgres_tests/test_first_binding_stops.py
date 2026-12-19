@@ -18,9 +18,10 @@ from control_plane_kit_core.topology import ManagementEdge, render_management_ro
 from control_plane_kit_core.verification import (
     HttpVerificationEvidence, VerificationCapability, VerificationCompleted, VerificationIdentity, VerificationOutcome,
 )
-from control_plane_kit_operations.cpk_server import CpkServerApplicationError
-from control_plane_kit_operations.coordinator import ExecutionCoordinatorConflict
-from control_plane_kit_operations.workflows import InvalidOperationCommand
+import control_plane_kit_operations as ops
+from control_plane_kit_operations.cpk_server import CpkServerExecutionCommandFailure
+from control_plane_kit_operations.execution_invocations import ExecutionInvocationKind
+from tests.test_postgres_coordinator_permissions import _CurrentCoordinatorPermission
 from control_plane_kit_operations.postgres import PostgresUnitOfWork
 from tests import test_managed_application_chain as chain
 from tests import test_managed_declaration_update_admission as admission
@@ -41,6 +42,118 @@ def routed(graph, members):
         for item in gateway.configuration_artifacts)))
 
 
+class RegisteredOrigins:
+    """Use the real worker and dispatch journal for each original installation."""
+
+    register_public = execution.ManagedDeclarationUpdateExecutionTests.register_public
+    advancement_payload = execution.ManagedDeclarationUpdateExecutionTests.advancement_payload
+
+    def register_prerequisites(self):
+        super().register_prerequisites()
+        _CurrentCoordinatorPermission.configure_permissions(self, self.worker.identity, installation="binding-test")
+        with self.unit_of_work() as uow:
+            authorities = uow.stores.runtime_authorities
+            runtime = authorities.get_active_for_update("workspace-a", self.graph.runtimes["docker"].authority_ref)
+            management, public = self.graph.public_ingresses
+            ingresses = uow.stores.ingress_authorities
+            ingresses.register(workspace_id="workspace-a", authority_ref=public.authority_ref,
+                authority=ingresses.get("workspace-a", management.authority_ref).authority,
+                admitted_by="operator-a", admitted_at=chain.now())
+            uow.commit()
+        self.registration_id = runtime.registration_id
+        assignments = ops.ManagedRuntimeAssignmentCommandService(self.unit_of_work,
+            administration_policy=self.admin_policy, capability_policy=self.capabilities,
+            clock=chain.now, id_factory=self.ids["session"])
+        assignments.grant(ops.GrantManagedRuntimeAccess(self.admin_context, "workspace-a", "docker",
+            runtime.authority_ref, runtime.registration_id, "local-docker", 0,
+            ops.IdempotencyKey("binding-management")))
+
+    async def execute_origins(self, publish_key):
+        app = self.application(permission_policy=self.policy, runtime_registration=chain.RuntimeAdapterRegistration(
+            self.runtime, exact_version_execute_with_authority=True, invocation_profile="cpk.semantic-invocations.v1"))
+        registered = replace(app, authority_mode="dynamic", workspace_context_resolver=
+            ops.WorkspaceContextResolver(self.unit_of_work, installation_id=self.installation))
+        for index in range(len(self.plan.activities) + 1):
+            journal = chain.project_activity_journal(self.plan, chain.activity_journal_events(self.history()))
+            ready = chain.derive_schedule(self.plan, journal.state).ready
+            start = ready and type(ready[0].operation) is chain.StartNode
+            step = await self.invoke("command.deployment.execute", ControlPlaneServiceRole.EXECUTION,
+                path={"workspace_id": "workspace-a", "run_id": self.run_id}, principal=self.worker,
+                app=registered if start else self.app, payload={"claim_generation": self.generation,
+                    "idempotency_key": f"{publish_key}-{index}", "max_effects": 1})
+            if step["coordinator_status"] == "completed":
+                break
+            self.assertEqual(step["coordinator_status"], "progressed", step)
+        self.assertEqual(step["run_status"], "succeeded")
+        plan = self.plan_descriptor
+        await self.invoke("command.graph.advance-current", ControlPlaneServiceRole.LIFECYCLE,
+            path={"workspace_id": "workspace-a", "run_id": self.run_id}, principal=self.worker,
+            payload={"plan_id": self.plan_id, "expected_current_graph_id": self.workspace["current_graph_id"],
+                "expected_current_realized_projection_id": self.workspace["current_realized_projection_id"],
+                "desired_graph_id": plan["desired_graph_id"],
+                "desired_realized_projection_id": plan["desired_realized_projection_id"],
+                "expected_desired_graph_revision": plan["desired_graph_revision"],
+                "claim_generation": self.generation, "idempotency_key": publish_key})
+
+    async def accept_retained_workload(self):
+        # Reserve the managed fixture's receiver revision IDs for the following bootstrap.
+        runtime = replace(self.graph.runtimes["docker"], children=("api",), management=None)
+        base = replace(self.graph, public_ingresses=(), management_edges=(), runtimes={"docker": runtime},
+            nodes={"api": self.graph.node("api")})
+        self.ids["desired"] = chain.GeneratedIds("fileless-desired")
+        ordinary = self.application()
+        self.ids["desired"] = chain.GeneratedIds("chain-desired")
+        prepared = await self.invoke("command.deployment.prepare", ControlPlaneServiceRole.PLANNING,
+            app=ordinary, path={"workspace_id": "workspace-a"}, payload={
+                "desired_graph": chain.DEFAULT_GRAPH_CODEC.encode(base),
+                "expected_current": {"authored_graph_id": self.workspace["current_graph_id"],
+                    "realized_projection_id": self.workspace["current_realized_projection_id"]},
+                "expected_desired": None, "expected_desired_graph_revision": self.workspace["desired_graph_revision"],
+                "title": "Ordinary API", "idempotency_key": "prepare-api"})
+        self.plan_id = prepared["plan_id"]
+        detail = await self.invoke("read.plan-detail", ControlPlaneServiceRole.READS,
+            path={"workspace_id": "workspace-a", "plan_id": self.plan_id})
+        self.plan_descriptor = detail["plan"]
+        with self.unit_of_work() as uow:
+            self.plan = uow.stores.activity_history.get_plan(self.plan_id).plan
+        approval = prepared["approval_request_id"]
+        session = self.plan_descriptor["session_id"]
+        await self.invoke("command.approval.decide", ControlPlaneServiceRole.APPROVAL,
+            path={"workspace_id": "workspace-a", "approval_id": approval},
+            payload={"session_id": session, "decision": "approved", "idempotency_key": "approve-api"},
+            principal=chain.operator_principal(subject_id="manager-a", scopes=(chain.PolicyScope.PLAN_APPROVE,)))
+        admitted = await self.invoke("command.deployment.admit", ControlPlaneServiceRole.ADMISSION,
+            path={"workspace_id": "workspace-a", "plan_id": self.plan_id}, payload={"session_id": session,
+                "approval_request_id": approval, "readiness": [], "idempotency_key": "admit-api"})
+        claimed = await self.invoke("command.run.claim", ControlPlaneServiceRole.LIFECYCLE,
+            path={"workspace_id": "workspace-a", "run_id": admitted["execution_request_id"]}, principal=self.worker,
+            payload={"lease_duration_seconds": 1800, "idempotency_key": "claim-api"})
+        self.run_id, self.generation = claimed["run_id"], claimed["claim_generation"]
+        await self.invoke("command.run.start", ControlPlaneServiceRole.EXECUTION,
+            path={"workspace_id": "workspace-a", "run_id": self.run_id}, principal=self.worker,
+            payload={"claim_generation": self.generation, "idempotency_key": "start-api"})
+        await self.execute_origins("publish-api")
+        with self.unit_of_work() as uow:
+            ws = uow.stores.workspaces.get("workspace-a")
+        self.workspace.update(current_graph_id=ws.current_graph_id,
+            current_realized_projection_id=ws.current_realized_projection_id,
+            desired_graph_revision=ws.desired_graph_revision)
+        return {"authored_graph_id": ws.desired_graph_id, "realized_projection_id": ws.desired_realized_projection_id}
+
+    def check_origin(self, request, key):
+        (intent, attempt, outcome), = self.mutation_records([request])
+        with self.unit_of_work() as uow:
+            dispatch = uow.stores.execution.original_final_invocation(attempt.state.identity,
+                original_event_id=request.effect_id, request_fingerprint=intent.request_fingerprint,
+                kind=ExecutionInvocationKind.PREPARED_RUNTIME_DISPATCH)
+        self.assertIsNotNone(dispatch)
+        self.assertEqual((dispatch.disposition.value, dispatch.outcome.value, dispatch.runtime_registration_id),
+            ("admitted", "returned", self.registration_id))
+        receipt = outcome.outcome.result.evidence[key]
+        self.assertEqual(receipt["request_fingerprint"], intent.request_fingerprint)
+        self.assertEqual(receipt["current_realization_fingerprint"], self.runtime.containers[request.operation.target.node_id])
+
+
 class FirstBindingStopClients(StandardMcpFixture, unittest.IsolatedAsyncioTestCase):
     specimen = readers.RunGraphPostgresClientTests.specimen
     serve = readers.RunGraphPostgresClientTests.serve
@@ -48,9 +161,8 @@ class FirstBindingStopClients(StandardMcpFixture, unittest.IsolatedAsyncioTestCa
 
     async def prepare(self):
         # Keep the two-ingress setup and the existing advancement refusal check together.
-        class Scenario(sources.PostgresTwoIngressAcceptanceTests):
-            register_public = execution.ManagedDeclarationUpdateExecutionTests.register_public
-            advancement_payload = execution.ManagedDeclarationUpdateExecutionTests.advancement_payload
+        class Scenario(RegisteredOrigins, sources.PostgresTwoIngressAcceptanceTests):
+            pass
 
         f = self.specimen(Scenario())
         f.configure_fileless_creation()
@@ -78,26 +190,36 @@ class FirstBindingStopClients(StandardMcpFixture, unittest.IsolatedAsyncioTestCa
                     for check in prior.product.runtime_contract.verification.checks))
             return result
 
-        f.origin_result = observe_origin
+        runtime = f.runtime.execute_with_authority
+        starts = {}
+
+        def dispatch(request, authority, *, invocations=None):
+            if f.plan_descriptor["desired_graph_id"] != f.authored_revision:
+                if type(request.operation) is chain.StartNode:
+                    permit = invocations.admit("prepared-runtime-dispatch")
+                    result = observe_origin(None, request)
+                    invocations.record_outcome(permit, "returned")
+                    starts["api"] = request
+                    f.runtime.containers["api"] = result.evidence["node_installation_receipt"]["current_realization_fingerprint"]
+                    return result
+                return observe_origin(None, request)
+            result = runtime(request, authority, invocations=invocations)
+            if type(request.operation) is chain.StartNode and request.operation.target.node_id == "gateway":
+                starts["gateway"] = request
+                correlation = chain.configuration_invocation_correlation_for_request(request)
+                receipt = chain.ConfigurationInstallationReceipt(correlation.request_fingerprint,
+                    chain.configuration_invocation_selection_fingerprint(correlation.selection),
+                    chain.ConfigurationInstallationDisposition.CREATED, None, f.runtime.containers["gateway"])
+                return replace(result, evidence={**result.evidence, "configuration_installation_receipt": receipt.descriptor()})
+            return result
 
         async def complete_initial():
-            await f.prepare_worker_connector_read()
-            for _ in range(len(f.plan.activities) + 1):
-                step = await f.execute_one()
-                if step["coordinator_status"] == "completed":
-                    break
-                self.assertEqual(step["coordinator_status"], "progressed")
-            self.assertEqual(step["run_status"], "succeeded")
-            plan = f.plan_descriptor
-            await f.invoke("command.graph.advance-current", ControlPlaneServiceRole.LIFECYCLE,
-                path={"workspace_id": "workspace-a", "run_id": f.run_id}, principal=f.worker,
-                payload={"plan_id": f.plan_id, "expected_current_graph_id": f.workspace["current_graph_id"],
-                    "expected_current_realized_projection_id": f.workspace["current_realized_projection_id"],
-                    "desired_graph_id": plan["desired_graph_id"],
-                    "desired_realized_projection_id": plan["desired_realized_projection_id"],
-                    "expected_desired_graph_revision": plan["desired_graph_revision"],
-                    "claim_generation": f.generation, "idempotency_key": "publish-before-binding"})
-            f.runtime.containers["api"] = "c" * 64  # configure_fileless_creation's receipt
+            f.runtime.execute_with_authority = dispatch
+            await f.prepare_and_start()
+            await f.execute_origins("publish-before-binding")
+            f.runtime.execute_with_authority = runtime
+            f.check_origin(starts["api"], "node_installation_receipt")
+            f.check_origin(starts["gateway"], "configuration_installation_receipt")
             f.health = chain.RecordingManagedHealth(f)
             f.health.responses = []
 
@@ -161,8 +283,10 @@ class FirstBindingStopClients(StandardMcpFixture, unittest.IsolatedAsyncioTestCa
         stale = fault == "stale"
         if stale:
             execution.ManagedDeclarationUpdateExecutionTests.drift_public_snapshot(f)
-            with self.assertRaises((CpkServerApplicationError, InvalidOperationCommand, ExecutionCoordinatorConflict)):
+            with self.assertRaises(CpkServerExecutionCommandFailure) as refused:
                 await step(prefix)
+            diagnostic = refused.exception.descriptor()["error"]["diagnostic"]
+            self.assertEqual((diagnostic["run_id"], diagnostic["category"]), (f.update_run, "material-unavailable"))
             self.assertEqual(dispatched, ["api"][:prefix])
         else:
             self.assertEqual((await step(prefix))["coordinator_status"], "failed")
