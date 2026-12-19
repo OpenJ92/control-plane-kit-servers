@@ -1,6 +1,14 @@
 Source: [test.sh](../../test.sh).
 Maintain with the normal Docker-backed owning gate and prerequisite effects.
 
+For #471 the focused product check is `./test.sh --management-edge-wrapper-tests <core-checkout> d77bb45cd9800d9b98b33e0de353ebc8733a3a9f`.
+It requires a clean committed Servers checkout, the existing local test controller,
+and the cached published Hello family and gateway digests. The controller uses the
+specified Core and Operations source and the Docker socket on the local daemon.
+The products use their original images on an internal network without published
+ports. The wrapper gate removes only its own identified resources. This check
+covers the product protocol independently of installation or CPK replacement.
+
 The focused `--current-mcp-postgres-tests` source mode accepts a second
 checkout and full commit for Interpreters alongside the Core repository and
 commit. It exports the selected sources for cross-package qualification. The

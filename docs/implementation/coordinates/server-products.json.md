@@ -1,9 +1,30 @@
 Source: [coordinates/server-products.json](../../../coordinates/server-products.json).
 Maintain this companion alongside its source and selected dependencies.
 
+## First management binding (Servers #471)
+
+The server and bootstrap recipes select Core and Operations `d77bb45c`,
+Interpreters `35831871`, SDK `1f941924` and Secrets `d58874f5`.
+The SDK, Secrets and Docker interpreter require the same Core archive.
+The updated planner accounts for explicit gateway bindings when adding
+management to a running pair and retiring a wholly ephemeral deployment.
+Retained data still prevents that form of teardown.
+For a retained named management ingress, the worker must select the
+connector and authenticated path, then verify gateway readiness through
+that ingress before it can check the member. A local endpoint cannot
+substitute for this path. Earlier plans retain their original derivation.
+Check the full commits in the manifest against the installed distributions.
+The artifact digests still identify the earlier published images.
+
+The [MCP client check](../products/cpk_server/current_postgres_tests/test_management_edge_clients.py.md)
+exercises draft storage and readback. The [wrapper check](../test.sh.md)
+exercises graph-derived routing to an already configured receiver.
+The disposable transition still has to start with an ordinary installation
+and prove both replacements, the retained connectors and signed readiness.
+
 ## Standalone Current health observation (Core #2084)
 
-The recipes select Core and Operations `89d3f33b`, SDK `8c4b2e94`, Secrets
+The earlier recipes selected Core and Operations `89d3f33b`, SDK `8c4b2e94`, Secrets
 `1ef39a97` and Interpreters `74bd28d3`. The CPK server image uses the
 [observation dispatcher](../products/cpk_server/src/control_plane_kit_servers_cpk_server/current_health_observation.py.md).
 An existing installation needs the explicit Operations observation-table

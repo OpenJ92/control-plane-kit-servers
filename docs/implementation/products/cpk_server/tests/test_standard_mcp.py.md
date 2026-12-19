@@ -1,6 +1,11 @@
 Source: [test_standard_mcp.py](../../../../../products/cpk_server/tests/test_standard_mcp.py).
 Maintain this companion with the released-client discovery tests.
 
+The two PostgreSQL authoring suites share the completed-response loss fixture.
+It drops one matching reply after ASGI processing and counts actual submissions.
+The management-edge client reads the exact next draft revision on a new SDK
+connection without replaying the write.
+
 Both protocol versions count a fresh Current health observation as a command
 that can reach the gateway. Reading its saved receipt is a read-only tool.
 The test compares the entire advertised command set with the expected set.
