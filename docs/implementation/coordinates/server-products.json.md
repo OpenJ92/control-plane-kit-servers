@@ -3,12 +3,16 @@ Maintain this companion alongside its source and selected dependencies.
 
 ## First management binding (Servers #471)
 
-The server and bootstrap recipes select Core and Operations `c29ae0eb`,
-Interpreters `e6387efe`, SDK `0f353a2b` and Secrets `8da2ee16`.
+The server and bootstrap recipes select Core and Operations `d77bb45c`,
+Interpreters `35831871`, SDK `1f941924` and Secrets `d58874f5`.
 The SDK, Secrets and Docker interpreter require the same Core archive.
 The updated planner accounts for explicit gateway bindings when adding
 management to a running pair and retiring a wholly ephemeral deployment.
 Retained data still prevents that form of teardown.
+For a retained named management ingress, the worker must select the
+connector and authenticated path, then verify gateway readiness through
+that ingress before it can check the member. A local endpoint cannot
+substitute for this path. Earlier plans retain their original derivation.
 Check the full commits in the manifest against the installed distributions.
 The artifact digests still identify the earlier published images.
 

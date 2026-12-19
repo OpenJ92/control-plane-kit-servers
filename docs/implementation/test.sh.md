@@ -1,7 +1,7 @@
 Source: [test.sh](../../test.sh).
 Maintain with the normal Docker-backed owning gate and prerequisite effects.
 
-For #471 the focused product check is `./test.sh --management-edge-wrapper-tests <core-checkout> c29ae0eb5fd49a3236c76bdd3d7bb4503ec402b4`.
+For #471 the focused product check is `./test.sh --management-edge-wrapper-tests <core-checkout> d77bb45cd9800d9b98b33e0de353ebc8733a3a9f`.
 It requires a clean committed Servers checkout, the existing local test controller,
 and the cached published Hello family and gateway digests. The controller uses the
 specified Core and Operations source and the Docker socket on the local daemon.
