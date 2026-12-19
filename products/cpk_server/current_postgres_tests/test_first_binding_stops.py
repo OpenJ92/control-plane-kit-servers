@@ -68,15 +68,23 @@ class RegisteredOrigins:
             runtime.authority_ref, runtime.registration_id, "local-docker", 0,
             ops.IdempotencyKey("binding-management")))
 
-    async def execute_origins(self, publish_key):
+    def registered_worker(self):
         app = self.application(permission_policy=self.policy, runtime_registration=chain.RuntimeAdapterRegistration(
             self.runtime, exact_version_execute_with_authority=True, invocation_profile="cpk.semantic-invocations.v1"))
-        registered = replace(app, authority_mode="dynamic", workspace_context_resolver=
+        return replace(app, authority_mode="dynamic", workspace_context_resolver=
             ops.WorkspaceContextResolver(self.unit_of_work, installation_id=self.installation))
+
+    def next_operation(self, plan, run_id):
+        with self.unit_of_work() as uow:
+            events = uow.stores.execution.events_for_run(run_id)
+        journal = chain.project_activity_journal(plan, chain.activity_journal_events(events))
+        ready = chain.derive_schedule(plan, journal.state).ready
+        return ready[0].operation if ready else None
+
+    async def execute_origins(self, publish_key):
+        registered = self.registered_worker()
         for index in range(len(self.plan.activities) + 1):
-            journal = chain.project_activity_journal(self.plan, chain.activity_journal_events(self.history()))
-            ready = chain.derive_schedule(self.plan, journal.state).ready
-            start = ready and type(ready[0].operation) is chain.StartNode
+            start = type(self.next_operation(self.plan, self.run_id)) is chain.StartNode
             step = await self.invoke("command.deployment.execute", ControlPlaneServiceRole.EXECUTION,
                 path={"workspace_id": "workspace-a", "run_id": self.run_id}, principal=self.worker,
                 app=registered if start else self.app, payload={"claim_generation": self.generation,
@@ -140,17 +148,25 @@ class RegisteredOrigins:
             desired_graph_revision=ws.desired_graph_revision)
         return {"authored_graph_id": ws.desired_graph_id, "realized_projection_id": ws.desired_realized_projection_id}
 
-    def check_origin(self, request, key):
-        (intent, attempt, outcome), = self.mutation_records([request])
+    def checked_dispatch(self, request):
+        identity = chain.EffectAttemptIdentity(request.source.run_id, request.activity_id.value, 1)
         with self.unit_of_work() as uow:
-            dispatch = uow.stores.execution.original_final_invocation(attempt.state.identity,
+            attempt = uow.stores.effect_attempts.get(identity)
+            intent = uow.stores.effect_attempt_intents.get(identity)
+            outcome = uow.stores.effect_outcomes.get(identity, attempt.latest_transition_event.event_id)
+            dispatch = uow.stores.execution.original_final_invocation(identity,
                 original_event_id=request.effect_id, request_fingerprint=intent.request_fingerprint,
                 kind=ExecutionInvocationKind.PREPARED_RUNTIME_DISPATCH)
         self.assertIsNotNone(dispatch)
         self.assertEqual((dispatch.disposition.value, dispatch.outcome.value, dispatch.runtime_registration_id),
             ("admitted", "returned", self.registration_id))
-        receipt = outcome.outcome.result.evidence[key]
-        self.assertEqual(receipt["request_fingerprint"], intent.request_fingerprint)
+        return attempt.state.status.value, intent.request_fingerprint, outcome.outcome.result
+
+    def check_origin(self, request, key):
+        status, fingerprint, result = self.checked_dispatch(request)
+        self.assertEqual(status, "succeeded")
+        receipt = result.evidence[key]
+        self.assertEqual(receipt["request_fingerprint"], fingerprint)
         self.assertEqual(receipt["current_realization_fingerprint"], self.runtime.containers[request.operation.target.node_id])
 
 
@@ -250,14 +266,20 @@ class FirstBindingStopClients(StandardMcpFixture, unittest.IsolatedAsyncioTestCa
         signed = f.health.observe_signed
         dispatched = []
 
-        def replace_node(request, authority, **options):
+        def replace_node(request, authority, *, invocations):
             self.assertIsInstance(request.configuration_predecessor, FirstBindingPredecessor)
             node = request.operation.target.node_id
-            dispatched.append(node)
+            dispatched.append(request)
             if node == "gateway" and fault == "gateway":
-                return RuntimeEffectResult.failed(request.effect_id, RuntimeEffectFailure(
+                for grant in request.secret_resolution_grants:
+                    lookup = invocations.admit("secret-resolution", authorization_id=grant.authorization_id)
+                    invocations.record_outcome(lookup, "returned")
+                permit = invocations.admit("prepared-runtime-dispatch")
+                result = RuntimeEffectResult.failed(request.effect_id, RuntimeEffectFailure(
                     "replacement-refused", "The gateway replacement was refused."))
-            return runtime(request, authority, **options)
+                invocations.record_outcome(permit, "returned")
+                return result
+            return runtime(request, authority, invocations=invocations)
 
         async def observe(realization, request, authority):
             result = await signed(realization, request, authority)
@@ -272,8 +294,12 @@ class FirstBindingStopClients(StandardMcpFixture, unittest.IsolatedAsyncioTestCa
         f.runtime.execute_with_authority = replace_node
         f.health.observe_signed = observe
 
+        registered = f.registered_worker()
+
         async def step(index):
+            op = f.next_operation(f.record.plan, f.update_run)
             return await f.invoke("command.deployment.execute", ControlPlaneServiceRole.EXECUTION,
+                app=registered if type(op) is ReconcileNode else f.app,
                 path={"workspace_id": "workspace-a", "run_id": f.update_run}, principal=f.worker,
                 payload={"claim_generation": f.update_generation,
                     "idempotency_key": f"stop-{index}", "max_effects": 1})
@@ -287,10 +313,13 @@ class FirstBindingStopClients(StandardMcpFixture, unittest.IsolatedAsyncioTestCa
                 await step(prefix)
             diagnostic = refused.exception.descriptor()["error"]["diagnostic"]
             self.assertEqual((diagnostic["run_id"], diagnostic["category"]), (f.update_run, "material-unavailable"))
-            self.assertEqual(dispatched, ["api"][:prefix])
+            self.assertEqual([r.operation.target.node_id for r in dispatched], ["api"][:prefix])
         else:
             self.assertEqual((await step(prefix))["coordinator_status"], "failed")
-            self.assertEqual(dispatched, ["api", "gateway"])
+            self.assertEqual([r.operation.target.node_id for r in dispatched], ["api", "gateway"])
+            if fault == "gateway":
+                status, _, result = f.checked_dispatch(dispatched[-1])
+                self.assertEqual((status, result.failure.code), ("failed", "replacement-refused"))
         installs = tuple(f.runtime.calls[len(f.origin_calls):])
         self.assertEqual(len(installs), min(prefix, 2))
         records = f.mutation_records(installs)
