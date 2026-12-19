@@ -59,7 +59,7 @@ case "${1:-}" in
     [ "$#" = 1 ] || exit 2
     exec sh scripts/bootstrap_packaged_schema.sh
     ;;
-  --bootstrap-schema-tests|--http-sample-witness-tests)
+  --build-test-image|--bootstrap-schema-tests|--http-sample-witness-tests)
     [ "$#" = 1 ] || exit 2
     ;;
   --postgres-release-tests|--postgres-published-image|--postgres-source-image)
@@ -77,7 +77,7 @@ esac
 root_artifact_selection
 
 case "${1:-}" in
-  --management-edge-wrapper-tests|--signed-handoff-postgres-tests|--current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
+  --build-test-image|--management-edge-wrapper-tests|--signed-handoff-postgres-tests|--current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
   *)
     # Each full run takes its own baseline. Only the nested image smokes
     # receive it. Scoped commands keep their original cleanup contracts.
@@ -218,7 +218,22 @@ if [ "$COHORT" != default ]; then
   echo "cohort source=$CANDIDATE_SOURCE immutable test image=$COHORT_IMAGE_ID"
   set -- --mcp-source-tests
 elif [ "${1:-}" != --signed-handoff-postgres-tests ] && [ -z "$CURRENT_SOURCE" ]; then
-  docker build -f Dockerfile.test -t "$IMAGE" .
+  if [ "${CPK_CI_TEST_IMAGE_ID+set}" = set ]; then
+    [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+    case "${1:-}" in ''|--current-mcp-postgres-tests) ;; *) exit 2 ;; esac
+    observed=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+    [ -n "$observed" ] && [ "$observed" = "$CPK_CI_TEST_IMAGE_ID" ] || {
+      echo 'Shared CI controller image does not match the build job' >&2
+      exit 1
+    }
+    IMAGE=$observed
+    echo "Using shared CI controller $IMAGE"
+  else
+    docker build -f Dockerfile.test -t "$IMAGE" .
+  fi
+fi
+if [ "${1:-}" = --build-test-image ]; then
+  exit 0
 fi
 run_mcp_authoring_postgres() (
   # Both client test suites use the same disposable database lifecycle.

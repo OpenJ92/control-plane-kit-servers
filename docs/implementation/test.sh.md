@@ -1,6 +1,12 @@
 Source: [test.sh](../../test.sh).
 Maintain with the normal Docker-backed owning gate and prerequisite effects.
 
+In hosted CI, `--build-test-image` runs the package checks and builds the
+controller. The two ordinary jobs each load that archive. When given
+`CPK_CI_TEST_IMAGE_ID`, the gate verifies the local tag resolves to the build
+job's ID and uses the ID directly. A mismatch fails before either suite runs.
+Local default builds and source checks retain their own image selection.
+
 For #471 the focused product check is `./test.sh --management-edge-wrapper-tests <core-checkout> d77bb45cd9800d9b98b33e0de353ebc8733a3a9f`.
 It requires a clean committed Servers checkout, the existing local test controller,
 and the cached published Hello family and gateway digests. The controller uses the

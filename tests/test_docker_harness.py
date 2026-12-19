@@ -390,11 +390,23 @@ printf 'control-status=%s\n' "$status"
         self.assertIn("docker/login-action@v3", workflow)
         self.assertIn("registry: ghcr.io", workflow)
         self.assertIn("secrets.GITHUB_TOKEN", workflow)
-        self.assertIn("./test.sh", workflow)
-        self.assertLess(
-            workflow.index("docker/login-action@v3"),
-            workflow.index("./test.sh"),
-        )
+        import yaml
+        jobs = yaml.load(workflow, Loader=yaml.BaseLoader)["jobs"]
+        steps = jobs["docker-tests"]["steps"]
+        login = next(i for i, step in enumerate(steps) if step.get("uses") == "docker/login-action@v3")
+        suite = next(i for i, step in enumerate(steps) if step.get("run") == "./test.sh")
+        self.assertLess(login, suite)
+        for job, command in (("docker-tests", "./test.sh"),
+                             ("client-tests", './test.sh --current-mcp-postgres-tests "$RUNNER_TEMP/client-test-inputs"')):
+            self.assertEqual(jobs[job]["needs"], "build-test-image")
+            run, = (step for step in jobs[job]["steps"] if command in step.get("run", "").splitlines())
+            self.assertEqual(run["env"]["CPK_CI_TEST_IMAGE_ID"], "${{ needs.build-test-image.outputs.image }}")
+        required = jobs["required-tests"]
+        self.assertEqual(required["name"], "control-plane-kit-servers")
+        self.assertCountEqual(required["needs"], ["build-test-image", "docker-tests", "client-tests"])
+        self.assertIn("always()", required["if"])
+        for dependency in required["needs"]:
+            self.assertIn("needs." + dependency + ".result", required["steps"][0]["run"])
 
 
 if __name__ == "__main__":

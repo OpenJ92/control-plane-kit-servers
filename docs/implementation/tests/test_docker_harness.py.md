@@ -24,3 +24,7 @@ The uncertainty regression now supplies synthetic bearer files plus a public
 marker: normal credential deletion must leave only public evidence, while an
 injected unlink failure must remain a bounded failing cleanup with no contents
 in output. Independent runtime cleanup assertions remain unchanged.
+
+The workflow check locates registry login and the product suite in the same
+job. Both test jobs must consume the shared image ID. The required check
+covers the build and both suites, including failure and skipped dependencies.
