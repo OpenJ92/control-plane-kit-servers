@@ -1,13 +1,21 @@
 Source: [tests.yml](../../../../.github/workflows/tests.yml).
 
+#472 gives the product suite and the complete PostgreSQL client suite separate
+runners and 30-minute deadlines. Both consume the same test controller built by
+`./test.sh --build-test-image`. Only the controller archive is uploaded, for one
+day. The registry login and optional private artifacts stay on the product runner.
+The client runner has its own disposable database and checks out the Operations
+fixtures at the selected commit. The `control-plane-kit-servers` check requires
+all three jobs to succeed. The retained connector workflow remains separate.
+
 #191 adds four manual inputs for an optional current CPK/Secrets digest pair and
 common producer revision. PR/push select source-built defaults. Quoted environment
 values enter the shared closed selector before Docker inspection/acquisition.
 After the unchanged fixed Hello/gateway input qualification, the same preloader
 pulls the two exact role references on the same Linux/amd64 daemon and checks
 repository digest, source label and numeric user. Their observations never enter
-the fixed helper's closed tuple. Existing package-read login, sole test.sh step,
-concurrency and30-minute budget remain. No alternate workflow is introduced.
+the fixed helper's closed tuple. Existing package-read login, concurrency and the Docker job's
+30-minute budget remain. No alternate workflow is introduced.
 
 The eventual dispatch packet must bind exact producer/gate sources, independent
 cohort/recipe equivalence, private destinations/digests and reviewed effects.

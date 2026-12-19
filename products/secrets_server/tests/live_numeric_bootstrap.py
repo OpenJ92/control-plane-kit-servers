@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sys
 import tempfile
 import time
 from uuid import uuid4
@@ -103,7 +104,7 @@ def exercise_control(authority, sensitive):
     assert read("/__control/health/liveness", static_token)[0] == 401, "source control accepted wrong purpose"
 
 
-def main() -> None:
+def main(*, management_edge=False) -> None:
     # This fresh controller never receives the producer's registry configuration.
     docker_config = Path(os.environ["DOCKER_CONFIG"])
     docker_config.mkdir(mode=0o700)
@@ -111,7 +112,7 @@ def main() -> None:
     (docker_config / "config.json").chmod(0o600)
     engine = docker.from_env()
     run_id = os.environ["CPK_SECRET_TEST_RUN"]
-    image_id = os.environ["CPK_SECRET_PRODUCT_IMAGE"]
+    image_id = None if management_edge else os.environ["CPK_SECRET_PRODUCT_IMAGE"]
     network_id = os.environ["CPK_SECRET_NETWORK"]
     labels = {"org.openj92.cpk.test-run": run_id,
               "org.openj92.project": "control-plane-kit-servers"}
@@ -150,6 +151,17 @@ def main() -> None:
     try:
         assert engine.info().get("ID") == os.environ["CPK_SECRET_ENGINE_ID"], "engine mismatch"
         assert engine.networks.get(network_id).attrs["Labels"] == labels
+        if management_edge:
+            # Same published pair, image checks and resource ledger as the full gate.
+            from products.cpk_server.tests.docker_image_update_identity import FIXED
+            assert engine.networks.get(network_id).attrs["Internal"] is True
+            exercise_wrapper_artifacts(
+                engine=engine, sdk=sdk, resources=resources, labels=labels, network_id=network_id,
+                hello_reference=FIXED["hello_family"]["reference"],
+                gateway_reference=FIXED["gateway"]["reference"],
+                mode="published-digest", expected_attribution=True,
+                expected_source=FIXED["hello_family"]["source_revision"], authored_edge=True)
+            return
         assert engine.images.get(image_id).labels.get("org.openj92.cpk.test-run") == run_id
         exercise_cpk_file(engine=engine, sdk=sdk, resources=resources, labels=labels,
                           image_id=os.environ["CPK_NUMERIC_PRODUCT_IMAGE"],
@@ -373,4 +385,8 @@ for path in {list(material)!r}:
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--management-edge"]:
+        main(management_edge=True)
+        print("management edge wrapper check passed; owned containers, helpers and volumes absent", flush=True)
+    else:
+        main()

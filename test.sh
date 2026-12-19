@@ -20,9 +20,22 @@ if [ "${1:-}" = --cohort ]; then
   set -- --mcp-source-tests
 fi
 
+if [ "${1:-}" = --first-binding-postgres-tests ]; then
+  [ "$#" = 5 ] || exit 2
+  PG_TEST_CASE=test_first_binding_stops.FirstBindingStopClients
+  shift
+  set -- --current-mcp-postgres-tests "$@"
+fi
+
 case "${1:-}" in
   --signed-handoff-postgres-tests)
     [ "$#" = 4 ] || { echo 'expected Core/Operations, Interpreters and SDK checkouts' >&2; exit 2; }
+    POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
+    ;;
+  --management-edge-wrapper-tests)
+    [ "$#" = 3 ] && [ "$3" = d77bb45cd9800d9b98b33e0de353ebc8733a3a9f ] || exit 2
+    [ "$(git -C "$2" rev-parse --verify "$3^{commit}")" = "$3" ] || exit 2
+    CURRENT_SOURCE=$3
     POLICY_IMAGE=$(docker image inspect --format '{{.Id}}' "$POLICY_IMAGE")
     ;;
   --current-mcp-postgres-tests)
@@ -46,7 +59,7 @@ case "${1:-}" in
     [ "$#" = 1 ] || exit 2
     exec sh scripts/bootstrap_packaged_schema.sh
     ;;
-  --bootstrap-schema-tests|--http-sample-witness-tests)
+  --build-test-image|--bootstrap-schema-tests|--http-sample-witness-tests)
     [ "$#" = 1 ] || exit 2
     ;;
   --postgres-release-tests|--postgres-published-image|--postgres-source-image)
@@ -64,7 +77,7 @@ esac
 root_artifact_selection
 
 case "${1:-}" in
-  --signed-handoff-postgres-tests|--current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
+  --build-test-image|--management-edge-wrapper-tests|--signed-handoff-postgres-tests|--current-mcp-postgres-tests|--mcp-source-tests|--bootstrap-schema-tests|--http-sample-witness-tests) ;;
   *)
     # Each full run takes its own baseline. Only the nested image smokes
     # receive it. Scoped commands keep their original cleanup contracts.
@@ -205,7 +218,22 @@ if [ "$COHORT" != default ]; then
   echo "cohort source=$CANDIDATE_SOURCE immutable test image=$COHORT_IMAGE_ID"
   set -- --mcp-source-tests
 elif [ "${1:-}" != --signed-handoff-postgres-tests ] && [ -z "$CURRENT_SOURCE" ]; then
-  docker build -f Dockerfile.test -t "$IMAGE" .
+  if [ "${CPK_CI_TEST_IMAGE_ID+set}" = set ]; then
+    [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+    case "${1:-}" in ''|--current-mcp-postgres-tests) ;; *) exit 2 ;; esac
+    observed=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+    [ -n "$observed" ] && [ "$observed" = "$CPK_CI_TEST_IMAGE_ID" ] || {
+      echo 'Shared CI controller image does not match the build job' >&2
+      exit 1
+    }
+    IMAGE=$observed
+    echo "Using shared CI controller $IMAGE"
+  else
+    docker build -f Dockerfile.test -t "$IMAGE" .
+  fi
+fi
+if [ "${1:-}" = --build-test-image ]; then
+  exit 0
 fi
 run_mcp_authoring_postgres() (
   # Both client test suites use the same disposable database lifecycle.
@@ -404,6 +432,9 @@ if [ "${1:-}" = --current-mcp-postgres-tests ]; then
       PG_TEST_PATH="$PG_TEST_PATH:/qualified/interpreters/src"
       echo "MCP PostgreSQL qualification interpreters=$CURRENT_INTERPRETERS"
     fi
+    if [ -n "$PG_TEST_CASE" ]; then
+      PG_TEST_PATH="$PG_TEST_ROOT:$PG_TEST_PATH"
+    fi
     echo "MCP PostgreSQL source qualification servers=$server_revision owners=$CURRENT_SOURCE image=$PG_TEST_IMAGE"
     run_mcp_authoring_postgres --mount "type=bind,source=$fixture_export,target=/qualified,readonly"
     exit 0
@@ -441,6 +472,21 @@ if [ "${1:-}" = --mcp-source-tests ]; then
   fi
   exit 0
 fi
+if [ "${1:-}" = --management-edge-wrapper-tests ]; then
+  # Reuse the wrapper gate below. The controller gets committed source only,
+  # and runs the two cached product images without rebuilding or pulling.
+  [ -z "$(git status --porcelain)" ] || { echo 'commit the wrapper proof before running it' >&2; exit 2; }
+  edge_export=$(mktemp -d /tmp/cpk-wrapper-edge.XXXXXXXX)
+  trap 'rm -rf -- "$edge_export"' EXIT
+  server_revision=$(git rev-parse HEAD)
+  git -C "$2" archive --output="$edge_export/owners.tar" "$CURRENT_SOURCE" \
+    control-plane-kit-core/src control-plane-kit-operations/src
+  git archive --output="$edge_export/products.tar" "$server_revision" products src
+  tar -xf "$edge_export/owners.tar" -C "$edge_export"
+  tar -xf "$edge_export/products.tar" -C "$edge_export"
+  rm "$edge_export/owners.tar" "$edge_export/products.tar"
+  echo "Wrapper source qualification servers=$server_revision core/operations=$CURRENT_SOURCE"
+else
 docker run --rm "$IMAGE"
 docker run --rm "$IMAGE" \
   sh -c 'cd /tmp && python -c "import control_plane_kit_servers; print(\"control-plane-kit-servers import ok\")"'
@@ -528,6 +574,8 @@ except (RootArtifactError, ValueError, TypeError, KeyError, OSError):
     raise SystemExit(1)
 PY
 )
+
+fi
 
 # Source-built file and wrapper witnesses. Only this isolated controller receives
 # local daemon authority; the ordinary package suite above remains socket-free.
@@ -623,6 +671,25 @@ PY
     EXISTING="$(docker image ls -q --no-trunc --filter "reference=$image_tag")"
     [ -z "$EXISTING" ] || { echo 'wrapper source image tag already exists' >&2; exit 1; }
   done
+  if [ "${1:-}" = --management-edge-wrapper-tests ]; then
+    HELPER_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+    docker network create --internal \
+      --label "org.openj92.cpk.test-run=$RUN" \
+      --label org.openj92.project=control-plane-kit-servers "$RUN" > "$RECORDS/network"
+    NETWORK_ID="$(cat "$RECORDS/network")"
+    docker run --pull never --name "$RUN" --cidfile "$RECORDS/controller" \
+      --label "org.openj92.cpk.test-run=$RUN" --label org.openj92.project=control-plane-kit-servers \
+      --network "$NETWORK_ID" --workdir /qualified \
+      --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
+      --mount "type=bind,source=$edge_export,target=/qualified,readonly" \
+      -e DOCKER_HOST=unix:///var/run/docker.sock -e DOCKER_CONFIG=/tmp/cpk-wrapper-empty-docker-config \
+      -e PYTHONDONTWRITEBYTECODE=1 \
+      -e PYTHONPATH=/qualified:/qualified/control-plane-kit-core/src:/qualified/control-plane-kit-operations/src:/qualified/src:/qualified/products/cpk_server/src:/qualified/products/cpk_local_gateway/src:/qualified/products/cpk_local_gateway/tests:/qualified/products/hello_server/src:/qualified/products/secrets_server/src \
+      -e "CPK_SECRET_TEST_RUN=$RUN" -e "CPK_SECRET_HELPER_IMAGE=$HELPER_IMAGE_ID" \
+      -e "CPK_SECRET_ENGINE_ID=$ENGINE_ID" -e "CPK_SECRET_NETWORK=$NETWORK_ID" \
+      "$HELPER_IMAGE_ID" python products/secrets_server/tests/live_numeric_bootstrap.py --management-edge
+    exit 0
+  fi
   docker build -f products/secrets_server/Dockerfile \
     --label "org.openj92.cpk.test-run=$RUN" \
     --iidfile "$RECORDS/image" -t "$TAG" .
@@ -666,6 +733,11 @@ PY
     -e "CPK_SECRET_NETWORK=$NETWORK_ID" \
     "$HELPER_IMAGE_ID" python products/secrets_server/tests/live_numeric_bootstrap.py
 )
+
+if [ "${1:-}" = --management-edge-wrapper-tests ]; then
+  echo 'management edge controller and network cleanup verified'
+  exit 0
+fi
 
 CPK_SECRETS_SMOKE_PROFILE=wrapped-source \
 CPK_SECRETS_BUILD_CONTROLLER=0 \

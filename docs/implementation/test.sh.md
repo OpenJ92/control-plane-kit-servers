@@ -1,11 +1,29 @@
 Source: [test.sh](../../test.sh).
 Maintain with the normal Docker-backed owning gate and prerequisite effects.
 
+In hosted CI, `--build-test-image` runs the package checks and builds the
+controller. The two ordinary jobs each load that archive. When given
+`CPK_CI_TEST_IMAGE_ID`, the gate verifies the local tag resolves to the build
+job's ID and uses the ID directly. A mismatch fails before either suite runs.
+Local default builds and source checks retain their own image selection.
+
+For #471 the focused product check is `./test.sh --management-edge-wrapper-tests <core-checkout> d77bb45cd9800d9b98b33e0de353ebc8733a3a9f`.
+It requires a clean committed Servers checkout, the existing local test controller,
+and the cached published Hello family and gateway digests. The controller uses the
+specified Core and Operations source and the Docker socket on the local daemon.
+The products use their original images on an internal network without published
+ports. The wrapper gate removes only its own identified resources. This check
+covers the product protocol independently of installation or CPK replacement.
+
 The focused `--current-mcp-postgres-tests` source mode accepts a second
 checkout and full commit for Interpreters alongside the Core repository and
 commit. It exports the selected sources for cross-package qualification. The
 packaged mode takes only the Core checkout and loads its matching test fixtures
 with the implementations installed in the image.
+
+For the five first-binding stops, use `--first-binding-postgres-tests` with
+both checkouts and commits in the same order. This is a focused source check.
+The packaged client gate continues to discover the whole directory.
 
 The default gate captures the Docker daemon ID and all containers, networks and
 volumes with the Servers project label before its first Docker workload. Each
