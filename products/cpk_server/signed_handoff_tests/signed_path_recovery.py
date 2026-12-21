@@ -12,6 +12,7 @@ from control_plane_kit_core.planning import ManagementBootstrapStage
 from control_plane_kit_operations import ManagedHealthAdapterRegistration
 from control_plane_kit_operations.ingress_authorities import IngressAuthorityProviderKind
 from control_plane_kit_operations.ingress_realization import IngressProviderRegistration
+from control_plane_kit_operations.postgres import PostgresUnitOfWork
 from tests.test_managed_application_chain import ForbiddenRecovery, now
 
 from signed_path_services import PathServices
@@ -62,7 +63,8 @@ async def host(f, *, drop=False):
             IngressProviderRegistration(f.ingress, "cpk.ingress-invocations.v1")},
             ManagedHealthAdapterRegistration(f.bridge(), "cpk.semantic-invocations.v1"),
             f.registry, ForbiddenRecovery(), disabled_runtime_adapter=f.runtime)
-        factory = OperationsApplicationFactory(f.unit_of_work, ports,
+        # The prefix tracker lacks run_graph_snapshot. Keep the database, open a fresh host transaction.
+        factory = OperationsApplicationFactory(lambda: PostgresUnitOfWork(f.tracker._connect), ports,
             OperationsIdFactories(*(lambda: uuid4().hex for _ in range(5))), clock=now,
             workspace_authority=authority)
         with patch.object(server.server, "_operations_application", return_value=factory()):
