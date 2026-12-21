@@ -269,6 +269,10 @@ def sample_timeline():
 
 
 class SignedHandoffServiceTests(unittest.TestCase):
+    def test_signed_management_path_recovery_and_continuation(self):
+        from signed_path_recovery import demonstrate
+        demonstrate(self)
+
     async def exercise(self, fixture, ingress):
         fixture.expire_claim()
         receipt = fixture.approval(fixture.b, fixture.preview(fixture.b))
