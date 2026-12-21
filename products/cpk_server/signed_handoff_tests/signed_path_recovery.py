@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import httpx2
 from control_plane_kit_core.identity import AuthenticatedPrincipal
+from control_plane_kit_core.operations import EffectAttemptIdentity, RunId
 from control_plane_kit_core.planning import ManagementBootstrapStage
 from control_plane_kit_operations import ManagedHealthAdapterRegistration
 from control_plane_kit_operations.ingress_authorities import IngressAuthorityProviderKind
@@ -95,6 +96,16 @@ def deliveries(f):
             tuple(f.signings), tuple(f.transport.calls), tuple(f.received))
 
 
+def gateway_verdict(f, activity_id, number):
+    identity = EffectAttemptIdentity(RunId(f.run_id), activity_id, number)
+    with f.unit_of_work() as uow:
+        attempt = uow.stores.effect_attempts.get(identity)
+        record = uow.stores.effect_outcomes.get(identity, attempt.latest_transition_event.event_id)
+        reply = record.outcome.result.evidence["health"]
+        f.assertEqual(reply["kind"], "readiness")
+        return reply["outcome"]
+
+
 def verify_signed_attempt(f, graph, number):
     calls = [i for i in graph["invocations"] if i["attempt"] == number]
     f.assertCountEqual([i["kind"] for i in calls], ["secret-resolution"] * 2 + ["signed-health-transport"])
@@ -170,6 +181,7 @@ async def exercise(f):
         f.assertEqual(recorded[:3], first[:3])
         after = await client.read_both(marker, focus=True)
         verify_signed_attempt(f, after, 2)
+        f.assertEqual(gateway_verdict(f, marker.activity_id, 2), "unhealthy")
         f.assertEqual([(a["attempt"], a["status"], a["worker_id"]) for a in after["attempts"]],
                       [(1, "started", f.member.subject_id), (2, "succeeded", f.successor.subject_id)])
         f.assertEqual(after["attempts"][0]["original_event_id"], old["original_event_id"])
@@ -195,6 +207,7 @@ async def exercise(f):
         f.assertEqual(f.received, [gateway] * 3 + [("api", "GET", "/__control/health/liveness", True, 200)])
         f.assertEqual(f.transport.calls, ["/cpk/health/readiness"] * 3 + ["/cpk/health/liveness"])
         final = await fresh.read_both(marker)
+        f.assertEqual(gateway_verdict(f, readiness, 1), "healthy")
         f.assertTrue(all(a["schedule_state"] == "succeeded" for a in final["activities"]))
         done = {a["activity_id"] for a in before["activities"] if a["schedule_state"] == "succeeded"}
         f.assertTrue(done)
