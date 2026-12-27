@@ -131,6 +131,27 @@ async def renew(f, client):
         return confirmation.structured_content["generation"]
 
 
+def check_qualification(f, bridge, inputs):
+    """Use the exact plan supplied by Operations. No fresh discovery is permitted."""
+    from control_plane_kit_operations.managed_runtime_assignments import managed_runtime_assignment_id
+    from control_plane_kit_core.planning import ObserveManagementBootstrap, ObserveNodeHealth
+
+    target, = inputs["selections"]
+    expected = tuple(a.activity_id for a in inputs["plan"].activities
+        if type(a.operation) in (ObserveManagementBootstrap, ObserveNodeHealth))
+    f.assertGreater(len(expected), 1)
+    other = replace(target, runtime_id="other", assignment_id=managed_runtime_assignment_id(
+        target.installation_id, target.workspace_id, "other", target.authority_ref))
+    with patch.object(type(bridge.provider_clients), "select",
+            side_effect=AssertionError("qualification attempted discovery")) as discover:
+        f.assertEqual(bridge.qualify_selected(**inputs), expected)
+        f.assertIsNone(replace(bridge, native=None).qualify_selected(**inputs))
+        for invalid in ((), (target, target), (other,), (target, other),
+                (replace(target, registration_id="other"),), (replace(target, capability_id="uninstalled"),)):
+            f.assertIsNone(bridge.qualify_selected(**dict(inputs, selections=invalid)))
+        discover.assert_not_called()
+
+
 async def exercise(f):
     _, original, marker = await f.signed_return()
     unresolved = f.actual_final(original)
@@ -168,12 +189,27 @@ async def exercise(f):
         await post(client, path+"/reobserve-health", {**authorized, "claim_generation": f.generation}, status=403)
         f.assertEqual(deliveries(f), first)
         # A valid unhealthy reply establishes the path, never gateway readiness.
+        from control_plane_kit_servers_cpk_server.managed_health import ManagedHealthBridge
+        qualify = getattr(ManagedHealthBridge, "qualify_selected", None)
+        f.assertTrue(callable(qualify), "signed recovery needs database-free plan qualification")
+        qualifications = []
+        def record(bridge, **inputs):
+            result = qualify(bridge, **inputs)
+            qualifications.append((bridge, inputs, result is not None))
+            return result
+
         f.gateway.state.gateway_local_health.configured = False
         try:
-            with f.assertRaises(FixtureReplyLost):
+            with patch.object(ManagedHealthBridge, "qualify_selected", record), f.assertRaises(FixtureReplyLost):
                 await post(client, path+"/reobserve-health", authorized)
         finally:
             f.gateway.state.gateway_local_health.configured = True
+            print("Signed recovery qualification:", [ok for _, _, ok in qualifications],
+                "delivery deltas:", tuple(len(now) - len(old) for now, old in zip(deliveries(f), first)), flush=True)
+        f.assertEqual(len(qualifications), 1)
+        bridge, inputs, supported = qualifications[0]
+        f.assertTrue(supported)
+        check_qualification(f, bridge, inputs)
         f.assertEqual(transport.lost["coordinator_status"], "progressed")
         f.assertEqual(f.received, [gateway] * 2)
         f.assertEqual(f.transport.calls, ["/cpk/health/readiness"] * 2)
