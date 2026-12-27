@@ -163,4 +163,5 @@ class PathServices(PostgresSignedRenewalTests):
         bridge = self.bridge()
         self.health.observe_signed = bridge.observe_signed
         self.health.select = bridge.select
+        self.health.qualify_selected = bridge.qualify_selected
         return owner, command
