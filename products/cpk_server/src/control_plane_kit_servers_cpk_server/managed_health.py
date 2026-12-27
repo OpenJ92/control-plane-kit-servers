@@ -21,6 +21,7 @@ from control_plane_kit_interpreters.probes.health_transport import GatewayHealth
 from control_plane_kit_interpreters.invocations import control_errors, invoke_async
 from control_plane_kit_operations.graph_authoring import product_reference_in_node
 from control_plane_kit_operations.health_receiver_trust import HealthReceiverSelection
+from control_plane_kit_operations.managed_runtime_assignments import ManagedRuntimeSelection
 from control_plane_kit_operations.runtime_management_targets import (
     is_native_connection_operation, is_signed_management_health_operation, project_management_health_target,
 )
@@ -104,13 +105,28 @@ class ManagedHealthBridge:
             registered_products=registered_products, runtime_authorities=runtime_authorities,
             current_bindings=True)
 
-    def _select(self, *, plan, current, desired, registered_products, runtime_authorities, current_bindings):
+    def qualify_selected(self, *, plan, current, desired, registered_products, runtime_authorities, selections):
+        """Check the complete plan using only the bindings locked by Operations."""
+        if (type(selections) is not tuple or not selections
+                or any(type(item) is not ManagedRuntimeSelection for item in selections)):
+            return None
+        bindings = {(item.workspace_id, item.runtime_id, item.authority_ref, item.registration_id): item
+            for item in selections}
+        if len(bindings) != len(selections):
+            return None
+        return self._select(plan=plan, current=current, desired=desired,
+            registered_products=registered_products, runtime_authorities=runtime_authorities,
+            current_bindings=False, bindings=bindings)
+
+    def _select(self, *, plan, current, desired, registered_products, runtime_authorities,
+            current_bindings, bindings=None):
         # Dispatch keeps complete graph/product qualification but does not reread
         # assignments after Operations has admitted an exact capability.
         selected = None
         try:
             pair = _graph_pair(current, desired)
             result, required_native = [], []
+            qualified = set()
             for activity in plan.activities:
                 operation = activity.operation
                 if type(operation) is WaitForHealthy:
@@ -152,10 +168,20 @@ class ManagedHealthBridge:
                 graph = resolved.selected_graph.graph
                 runtime = graph.runtimes[operation.target.runtime_id]
                 authority = _authority(runtime_authorities, runtime)
-                binding = (self.provider_clients.select(workspace_id=authority.workspace_id,
-                    runtime_id=runtime.runtime_id, authority=authority) if current_bindings else None)
-                if runtime.kind is not RuntimeKind.DOCKER or (current_bindings and binding is None):
+                if runtime.kind is not RuntimeKind.DOCKER:
                     return None
+                if current_bindings:
+                    binding = self.provider_clients.select(workspace_id=authority.workspace_id,
+                        runtime_id=runtime.runtime_id, authority=authority)
+                    if binding is None:
+                        return None
+                elif bindings is not None:
+                    key = (authority.workspace_id, runtime.runtime_id, authority.authority_ref, authority.registration_id)
+                    if key not in qualified:
+                        if self.provider_clients.bind_admitted(bindings.get(key), workspace_id=authority.workspace_id,
+                                runtime_id=runtime.runtime_id, authority=authority) is None:
+                            return None
+                        qualified.add(key)
                 if (type(operation) is ObserveManagementBootstrap
                         and operation.stage is ManagementBootstrapStage.GATEWAY_LOCAL_READY
                         and (not current_bindings or self.endpoints is None or self.endpoints.select(
@@ -171,6 +197,8 @@ class ManagedHealthBridge:
                 else:
                     return None
                 result.append(activity.activity_id)
+            if bindings is not None and qualified != bindings.keys():
+                return None
             if required_native:
                 if self.native is None:
                     return None
